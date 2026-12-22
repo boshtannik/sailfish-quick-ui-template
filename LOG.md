@@ -251,3 +251,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   plug-and-go commands, theme/sound/vibration notes and updated layout.
 - Built `quick-ui-0.2.0-1.aarch64.rpm` + SRPM; `./do check` passes (13 backend +
   6 compiler tests). Preparing GitHub release v0.2.0 and removing v0.1.0.
+
+## 2026-12-22 — selected-only input styling and build cache
+
+- Input/textarea border/underline is now hidden while unselected and shown only
+  when selected (underlined/bordered styles; none shows neither).
+- Explicitly enabled incremental builds in `.cargo/config.toml`; build caches
+  (`.target-xtask` / `target`) are kept between runs instead of being cleaned.

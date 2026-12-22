@@ -289,7 +289,7 @@ export component QuickUiInput inherits Rectangle {
         input-box := Rectangle {
             height: root.input-height;
             background: root.background-color;
-            border-width: root.bordered ? (root.selected ? QuickUiMetrics.border-width-selected : QuickUiMetrics.border-width) : 0px;
+            border-width: root.selected && root.bordered ? QuickUiMetrics.border-width-selected : 0px;
             border-color: root.selected ? root.selected-foreground-color : root.foreground-color;
             border-radius: QuickUiMetrics.radius-small;
             clip: true;
@@ -335,12 +335,12 @@ export component QuickUiInput inherits Rectangle {
                 edited => { root.edited(input.text); }
             }
 
-            if !root.bordered && root.underlined : Rectangle {
+            if root.selected && !root.bordered && root.underlined : Rectangle {
                 x: 0px;
-                y: parent.height - (root.selected ? QuickUiMetrics.border-width-selected : QuickUiMetrics.border-width);
+                y: parent.height - QuickUiMetrics.border-width-selected;
                 width: parent.width;
-                height: root.selected ? QuickUiMetrics.border-width-selected : QuickUiMetrics.border-width;
-                background: root.selected ? root.selected-foreground-color : root.foreground-color;
+                height: QuickUiMetrics.border-width-selected;
+                background: root.selected-foreground-color;
             }
         }
     }

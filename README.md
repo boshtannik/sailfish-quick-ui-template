@@ -61,7 +61,7 @@ menu main
 - `slider <id> "label" min=... max=... step=... value=...` opens a focused
   slider on good swipe; hold/drag up/down changes the value.
 - `input`, `textarea`, `number` are text inputs with `placeholder`, `value`,
-  `style=underlined|bordered|none` (default `underlined`) and
+  `style=underlined|bordered|none` (default `underlined`, shown when selected) and
   `max-length=<positive int>`.
 - `choice <id> "label" options="A,B,C" value=0` is a single-choice picker;
   `multi <id> "label" options="A,B" value="0"` is a multi-choice picker
