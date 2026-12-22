@@ -308,3 +308,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
   helper structs/methods for easy value setting.
 - Color rows show a larger swatch dot at the right instead of RGB text.
 - Bumped app/RPM version to 0.4.0; rebuilt and published release v0.4.0.
+
+- Default volume lowered to 30%: SoundConfig volume 0.3, Main Volume slider
+  value=30, Playground Sound volume slider value=30.

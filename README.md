@@ -45,7 +45,7 @@ menu main
   title title "My Menu"
   label hint "Swipe up/down to select · right to activate · left to go back"
   toggle sound "Sound effects" value=true
-  slider volume "Sound volume" min=0 max=100 step=10 value=80
+  slider volume "Sound volume" min=0 max=100 step=10 value=30
   input name "Name" placeholder="Your name" max-length=24 style=none invert-on-selected=true
   action settings "Settings" to=settings
   action quit "Quit"

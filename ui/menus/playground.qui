@@ -3,7 +3,7 @@ menu playground
   title playground_heading "Playground"
   label playground_hint "Explore different items · swipe left to go back"
   multi features "Features" options="Sound effects,Vibration" value="0,1"
-  slider master_volume "Sound volume" min=0 max=100 step=10 value=100
+  slider master_volume "Sound volume" min=0 max=100 step=10 value=30
   choice vibro_strength "Vibration strength" options="Weak,Normal,Strong" value=1
   slider brightness "Brightness" min=10 max=100 step=5 value=80
   progress battery "Battery" min=0 max=100 value=78 unit="%"

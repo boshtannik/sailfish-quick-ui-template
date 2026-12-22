@@ -17,7 +17,7 @@ const SDL_AUDIO_PLAYING: c_int = 0;
 
 const MIN_SOUND_VOLUME: f32 = 0.0;
 const MAX_SOUND_VOLUME: f32 = 1.0;
-const DEFAULT_SOUND_VOLUME: f32 = 1.0;
+const DEFAULT_SOUND_VOLUME: f32 = 0.3;
 
 const GOOD_ACTION_WAV: &[u8] = include_bytes!("../../../assets/sounds/good_action.wav");
 const BAD_ACTION_WAV: &[u8] = include_bytes!("../../../assets/sounds/bad_action.wav");
