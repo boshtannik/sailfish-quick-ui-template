@@ -25,14 +25,18 @@ callbacks in `src/main.rs`. Theme colors are exposed as `theme-background`,
 `theme-selected-foreground`.
 
 ```sh
+git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
+cd sailfish-quick-ui-template
+
 ./do dev        # run on PC
 ./do check      # backend + compiler tests and workspace checks
-./do rpm build  # build the aarch64 RPM (no Sailfish SDK)
-./do rpm deploy --sshlogin user@host --sshpass 'password'
+./do rpm build  # build the aarch64 RPM
+./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
 ```
 
-`./do rpm deploy` copies the RPM to the phone and installs it explicitly with
-`devel-su`. No questions are asked when `--sshlogin` and `--sshpass` are given.
+No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
+installs it explicitly with `devel-su`; no questions are asked when
+`--sshlogin` and `--sshpass` are given.
 
 ## Why Quick UI?
 
