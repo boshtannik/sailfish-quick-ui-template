@@ -301,3 +301,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   parsing/validation. Verified offscreen editing: alarm 07:30 -> 08:29,
   birthday 1990-06-15 -> 1991-05-16, accent color 58,123,213 -> 59,124,212,
   battery progress 42.5.
+
+## 2026-12-22 — v0.4.0 release
+
+- Added progress, time, date and color picker components plus typed Rust
+  helper structs/methods for easy value setting.
+- Color rows show a larger swatch dot at the right instead of RGB text.
+- Bumped app/RPM version to 0.4.0; rebuilt and published release v0.4.0.
