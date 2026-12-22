@@ -266,3 +266,9 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Updated sample `.qui` inputs in Main, Playground and Advanced to explicitly
   use `style=underlined` (number inputs remain underlined by default).
+
+- Added `invert-on-selected=true|false` for `input`, `textarea`, and `number`
+  (underscore alias `invert_on_selected` accepted). When true, the selected
+  field inverts background/text like other rows. Sample `.qui` fields now use
+  `style=none invert-on-selected=true` so selected inputs invert cleanly with
+  no border or underline.

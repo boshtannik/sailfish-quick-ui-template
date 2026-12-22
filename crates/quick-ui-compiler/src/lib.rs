@@ -67,8 +67,8 @@ pub enum ItemKind {
     Action { label: String, submenu: Option<String> },
     Toggle { label: String, checked: bool },
     Slider { label: String, minimum: f64, maximum: f64, step: f64, value: f64 },
-    Input { label: String, placeholder: String, value: String, multiline: bool, style: InputStyle, max_length: i32 },
-    Number { label: String, value: String, max_length: i32 },
+    Input { label: String, placeholder: String, value: String, multiline: bool, style: InputStyle, max_length: i32, invert_on_selected: bool },
+    Number { label: String, value: String, max_length: i32, style: InputStyle, invert_on_selected: bool },
     Choice { label: String, options: Vec<String>, value: i32 },
     Multi { label: String, options: Vec<String>, mask: i32 },
 }
@@ -341,6 +341,7 @@ impl Compiler {
                 self.error(path, line, format!("invalid property name `{key}`"));
                 return None;
             }
+            let key = if key == "invert_on_selected" { "invert-on-selected" } else { key };
             if index + 2 >= tokens.len() || !matches!(tokens[index + 1], Tok::Eq) {
                 self.error(path, line, format!("expected `{key}=<value>`"));
                 return None;
@@ -360,8 +361,8 @@ impl Compiler {
             "action" => &["to"],
             "toggle" => &["value"],
             "slider" => &["min", "max", "step", "value"],
-            "input" | "textarea" => &["placeholder", "value", "style", "max-length"],
-            "number" => &["value", "max-length"],
+            "input" | "textarea" => &["placeholder", "value", "style", "max-length", "invert-on-selected"],
+            "number" => &["value", "max-length", "style", "invert-on-selected"],
             "choice" | "multi" => &["options", "value"],
             _ => &[],
         };
@@ -452,6 +453,16 @@ impl Compiler {
                     self.error(path, line, "input value is longer than max-length");
                     return None;
                 }
+                let invert_on_selected = match props.get("invert-on-selected") {
+                    None => false,
+                    Some(value) => match parse_bool(value) {
+                        Some(value) => value,
+                        None => {
+                            self.error(path, line, "invert-on-selected must be true or false");
+                            return None;
+                        }
+                    },
+                };
                 ItemKind::Input {
                     label: text.to_string(),
                     placeholder: props.get("placeholder").cloned().unwrap_or_default(),
@@ -459,6 +470,7 @@ impl Compiler {
                     multiline: command == "textarea",
                     style,
                     max_length,
+                    invert_on_selected,
                 }
             }
             "number" => {
@@ -475,7 +487,27 @@ impl Compiler {
                     self.error(path, line, "number value is longer than max-length");
                     return None;
                 }
-                ItemKind::Number { label: text.to_string(), value, max_length }
+                let style = match props.get("style") {
+                    None => InputStyle::Underlined,
+                    Some(value) => match InputStyle::parse(value) {
+                        Some(style) => style,
+                        None => {
+                            self.error(path, line, "input style must be underlined, bordered, or none");
+                            return None;
+                        }
+                    },
+                };
+                let invert_on_selected = match props.get("invert-on-selected") {
+                    None => false,
+                    Some(value) => match parse_bool(value) {
+                        Some(value) => value,
+                        None => {
+                            self.error(path, line, "invert-on-selected must be true or false");
+                            return None;
+                        }
+                    },
+                };
+                ItemKind::Number { label: text.to_string(), value, max_length, style, invert_on_selected }
             }
             "choice" | "multi" => {
                 let Some(raw_options) = props.get("options") else {
@@ -1139,27 +1171,31 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                     slint_float(*maximum)
                 ));
             }
-            ItemKind::Input { label, placeholder, multiline, style, max_length, .. } => {
+            ItemKind::Input { label, placeholder, multiline, style, max_length, invert_on_selected, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
-                    "            {rid} := QuickUiInput {{ label: {}; placeholder: {}; max-length: {max_length}; text <=> root.{}_text; multiline: {}; numeric: false; bordered: {}; underlined: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: {}; max-length: {max_length}; text <=> root.{}_text; multiline: {}; numeric: false; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
                     slint_string(label),
                     slint_string(placeholder),
                     item.id,
                     if *multiline { "true" } else { "false" },
                     if style.is_bordered() { "true" } else { "false" },
                     if style.is_underlined() { "true" } else { "false" },
+                    if *invert_on_selected { "true" } else { "false" },
                     item.id,
                     item.id,
                     item.id
                 ));
             }
-            ItemKind::Number { label, max_length, .. } => {
+            ItemKind::Number { label, max_length, style, invert_on_selected, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
-                    "            {rid} := QuickUiInput {{ label: {}; placeholder: \"\"; max-length: {max_length}; text <=> root.{}_text; multiline: false; numeric: true; bordered: false; underlined: true; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: \"\"; max-length: {max_length}; text <=> root.{}_text; multiline: false; numeric: true; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
                     slint_string(label),
                     item.id,
+                    if style.is_bordered() { "true" } else { "false" },
+                    if style.is_underlined() { "true" } else { "false" },
+                    if *invert_on_selected { "true" } else { "false" },
                     item.id,
                     item.id,
                     item.id

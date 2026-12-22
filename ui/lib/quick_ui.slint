@@ -248,6 +248,7 @@ export component QuickUiInput inherits Rectangle {
     in property <bool> numeric;
     in property <bool> bordered;
     in property <bool> underlined;
+    in property <bool> invert-on-selected;
     in property <bool> selected;
     in property <color> background-color;
     in property <color> foreground-color;
@@ -255,13 +256,15 @@ export component QuickUiInput inherits Rectangle {
     in property <color> selected-foreground-color;
 
     property <length> input-height: root.multiline ? QuickUiMetrics.input-height-multi : QuickUiMetrics.input-height-single;
+    property <bool> inverted: root.selected && root.invert-on-selected;
+    property <color> ink: root.inverted ? root.selected-foreground-color : root.foreground-color;
+    property <color> surface: root.inverted ? root.selected-background-color : root.background-color;
 
     callback edited(text: string);
 
-    // Text/number inputs are intentionally not inverted when selected.
     height: root.input-height + QuickUiMetrics.input-chrome-height;
     border-radius: QuickUiMetrics.radius-small;
-    background: root.background-color;
+    background: root.surface;
     clip: true;
 
     if root.selected : Rectangle {
@@ -269,7 +272,7 @@ export component QuickUiInput inherits Rectangle {
         y: 0px;
         width: QuickUiMetrics.input-indicator-width;
         height: parent.height;
-        background: root.foreground-color;
+        background: root.ink;
     }
 
     VerticalLayout {
@@ -280,7 +283,7 @@ export component QuickUiInput inherits Rectangle {
 
         Text {
             text: root.label;
-            color: root.foreground-color;
+            color: root.ink;
             font-size: QuickUiMetrics.label-font-size;
             height: QuickUiMetrics.body-font-size;
             vertical-alignment: center;
@@ -288,9 +291,9 @@ export component QuickUiInput inherits Rectangle {
 
         input-box := Rectangle {
             height: root.input-height;
-            background: root.background-color;
+            background: root.surface;
             border-width: root.selected && root.bordered ? QuickUiMetrics.border-width-selected : 0px;
-            border-color: root.foreground-color;
+            border-color: root.ink;
             border-radius: QuickUiMetrics.radius-small;
             clip: true;
 
@@ -300,7 +303,7 @@ export component QuickUiInput inherits Rectangle {
                 width: parent.width - QuickUiMetrics.text-inset * 2;
                 height: parent.height;
                 text: root.text == "" ? root.placeholder : "";
-                color: root.foreground-color;
+                color: root.ink;
                 opacity: QuickUiMetrics.placeholder-opacity;
                 font-size: QuickUiMetrics.body-font-size;
                 vertical-alignment: center;
@@ -312,7 +315,7 @@ export component QuickUiInput inherits Rectangle {
                 y: QuickUiMetrics.text-inset;
                 width: parent.width - QuickUiMetrics.text-inset * 2;
                 text: root.text == "" ? root.placeholder : "";
-                color: root.foreground-color;
+                color: root.ink;
                 opacity: QuickUiMetrics.placeholder-opacity;
                 font-size: QuickUiMetrics.body-font-size;
                 wrap: word-wrap;
@@ -324,9 +327,9 @@ export component QuickUiInput inherits Rectangle {
                 width: parent.width - QuickUiMetrics.text-inset * 2;
                 height: parent.height;
                 text <=> root.text;
-                color: root.foreground-color;
-                selection-background-color: root.foreground-color;
-                selection-foreground-color: root.background-color;
+                color: root.ink;
+                selection-background-color: root.ink;
+                selection-foreground-color: root.surface;
                 font-size: QuickUiMetrics.body-font-size;
                 single-line: !root.multiline;
                 wrap: root.multiline ? TextWrap.word-wrap : TextWrap.no-wrap;
@@ -340,7 +343,7 @@ export component QuickUiInput inherits Rectangle {
                 y: parent.height - QuickUiMetrics.border-width-selected;
                 width: parent.width;
                 height: QuickUiMetrics.border-width-selected;
-                background: root.foreground-color;
+                background: root.ink;
             }
         }
     }
