@@ -3,5 +3,5 @@ Type=Application
 Name=Quick UI
 Comment=Swipe-only monochrome declarative menu template
 Exec=/usr/bin/quick-ui
-Icon=icon-launcher-component-gallery
+Icon=quick-ui
 X-Nemo-Single-Instance=no

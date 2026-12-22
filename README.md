@@ -72,6 +72,7 @@ installs it explicitly with `devel-su`; no questions are asked when
 - `ui/menus/` — reusable standalone menus (`about.qui`, `playground.qui`).
 - `ui/screens/parts/` — reusable item fragments.
 - `ui/lib/quick_ui.slint` — monochrome component library.
+- `assets/icons/` — Sailfish launcher icon (SVG source + 86/108/128/172 PNGs).
 - `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator.
 - `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
   vibration.

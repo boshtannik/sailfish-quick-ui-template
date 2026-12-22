@@ -227,3 +227,15 @@ cursor-at-end, dots/navigation, and audio is still pending.
   choice and `Turbo mode` (both the multi option and separate toggle).
   Playground Features multi is now `Sound effects,Vibration` (both wired to
   backend config), plus Vibro strength, volume, inputs, and Advanced submenu.
+
+## 2026-12-22 — Sailfish app icon
+
+- Added a Sailfish-style launcher icon using the official Sailfish base shape
+  (circle + bottom-right square corner / single-shape4 path, 0.3 px safe
+  padding) with white "Qui" text on black. SVG source at
+  `assets/icons/quick-ui.svg`; PNGs generated at the four Sailfish hicolor sizes
+  (86, 108, 128, 172) under `assets/icons/hicolor/<size>/apps/quick-ui.png`.
+- Updated `quick-ui.desktop` to `Icon=quick-ui` and taught xtask RPM packaging
+  to install all four icon sizes under `/usr/share/icons/hicolor/` (using
+  `install -D` to create target directories). Verified the built RPM contains
+  all four icon paths.

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const DEFAULT_LOGIN: &str = "defaultuser@172.28.172.1";
+const ICON_SIZES: [&str; 4] = ["86x86", "108x108", "128x128", "172x172"];
 
 struct Manifest {
     id: String,
@@ -260,8 +261,8 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
 
 fn default_desktop(m: &Manifest, bin: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec=/usr/bin/{bin}\nIcon=icon-launcher-component-gallery\nX-Nemo-Single-Instance=no\n",
-        m.name, m.summary
+        "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec=/usr/bin/{bin}\nIcon={}\nX-Nemo-Single-Instance=no\n",
+        m.name, m.summary, m.id
     )
 }
 
@@ -291,12 +292,16 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
         .join(format!("{}-{}-1", m.id, m.version));
     let spec_dir = rpm_root.join("SPECS");
     let rpm_dir = rpm_root.join("RPMS/aarch64");
-    for dir in [
+    let mut dirs = vec![
         stage.join("usr/bin"),
         stage.join("usr/share/applications"),
         spec_dir.clone(),
         rpm_dir.clone(),
-    ] {
+    ];
+    for size in ICON_SIZES {
+        dirs.push(stage.join("usr/share/icons/hicolor").join(size).join("apps"));
+    }
+    for dir in dirs {
         if !dry {
             fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         }
@@ -321,6 +326,25 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
         .join(format!("{}.desktop", m.id));
     let spec_path = spec_dir.join(format!("{}.spec", m.id));
 
+    let icon_root = project_root().join("assets/icons/hicolor");
+    let mut icon_install = String::new();
+    let mut icon_files = String::new();
+    for size in ICON_SIZES {
+        let relative = format!("usr/share/icons/hicolor/{size}/apps/{}.png", m.id);
+        let source = icon_root.join(size).join("apps").join(format!("{}.png", m.id));
+        if !source.exists() {
+            return Err(format!("icon not found: {}", source.display()));
+        }
+        if !dry {
+            fs::copy(&source, stage.join(&relative))
+                .map_err(|e| format!("stage icon {}: {e}", source.display()))?;
+        }
+        icon_install.push_str(&format!(
+            "install -D -m 0644 %{{_stage}}/{relative} %{{buildroot}}/{relative}\n"
+        ));
+        icon_files.push_str(&format!("/{relative}\n"));
+    }
+
     let stage_abs = if stage.is_absolute() {
         stage.clone()
     } else {
@@ -329,13 +353,15 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
             .join(&stage)
     };
     let spec = format!(
-        "%global debug_package %{{nil}}\n%global __strip /bin/true\n%define _build_id_links none\n%define _stage {stage}\n\nName: {id}\nVersion: {version}\nRelease: 1\nSummary: {summary}\nLicense: {license}\nExclusiveArch: aarch64\n\n%description\n{summary}\n\n%prep\n\n%build\n\n%install\nmkdir -p %{{buildroot}}/usr/bin\nmkdir -p %{{buildroot}}/usr/share/applications\ninstall -m 0755 %{{_stage}}/usr/bin/{bin} %{{buildroot}}/usr/bin/{bin}\ninstall -m 0644 %{{_stage}}/usr/share/applications/{id}.desktop %{{buildroot}}/usr/share/applications/{id}.desktop\n\n%files\n/usr/bin/{bin}\n/usr/share/applications/{id}.desktop\n",
+        "%global debug_package %{{nil}}\n%global __strip /bin/true\n%define _build_id_links none\n%define _stage {stage}\n\nName: {id}\nVersion: {version}\nRelease: 1\nSummary: {summary}\nLicense: {license}\nExclusiveArch: aarch64\n\n%description\n{summary}\n\n%prep\n\n%build\n\n%install\nmkdir -p %{{buildroot}}/usr/bin\nmkdir -p %{{buildroot}}/usr/share/applications\ninstall -m 0755 %{{_stage}}/usr/bin/{bin} %{{buildroot}}/usr/bin/{bin}\ninstall -m 0644 %{{_stage}}/usr/share/applications/{id}.desktop %{{buildroot}}/usr/share/applications/{id}.desktop\n{icon_install}\n%files\n/usr/bin/{bin}\n/usr/share/applications/{id}.desktop\n{icon_files}",
         stage = stage_abs.display(),
         id = m.id,
         version = m.version,
         summary = m.summary,
         license = m.license,
         bin = bin,
+        icon_install = icon_install,
+        icon_files = icon_files,
     );
 
     if !dry {
