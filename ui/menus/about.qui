@@ -2,4 +2,4 @@
 menu about
   title about_heading "About"
   label about_text "Quick UI is a swipe-only declarative menu template."
-  label about_version "Version 0.1.0"
+  label about_version "Version $version"

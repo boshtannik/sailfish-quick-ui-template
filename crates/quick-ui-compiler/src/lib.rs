@@ -119,10 +119,11 @@ struct Compiler {
     menu_by_name: HashMap<String, usize>,
     seen_ids: HashMap<String, (PathBuf, usize)>,
     include_stack: Vec<PathBuf>,
+    version: String,
 }
 
 impl Compiler {
-    fn new() -> Self {
+    fn new(version: String) -> Self {
         Self {
             diagnostics: Vec::new(),
             root_menu: None,
@@ -130,7 +131,12 @@ impl Compiler {
             menu_by_name: HashMap::new(),
             seen_ids: HashMap::new(),
             include_stack: Vec::new(),
+            version,
         }
+    }
+
+    fn substitute_version(&self, value: &str) -> String {
+        value.replace("$version", &self.version)
     }
 
     fn error(&mut self, path: &Path, line: usize, message: impl Into<String>) {
@@ -326,10 +332,11 @@ impl Compiler {
             );
             return None;
         }
-        let Some(text) = tokens.get(2).and_then(token_text) else {
+        let Some(text_token) = tokens.get(2).and_then(token_text) else {
             self.error(path, line, format!("`{command}` expects a label string after `{id}`"));
             return None;
         };
+        let text = self.substitute_version(text_token);
         let mut props = HashMap::new();
         let mut index = 3;
         while index < tokens.len() {
@@ -350,7 +357,7 @@ impl Compiler {
                 self.error(path, line, format!("expected a value after `{key}=`"));
                 return None;
             };
-            if props.insert(key.to_string(), value.to_string()).is_some() {
+            if props.insert(key.to_string(), self.substitute_version(value)).is_some() {
                 self.error(path, line, format!("duplicate property `{key}`"));
                 return None;
             }
@@ -374,8 +381,8 @@ impl Compiler {
         }
 
         let kind = match command {
-            "header" | "title" => ItemKind::Header { text: text.to_string() },
-            "label" => ItemKind::Label { text: text.to_string() },
+            "header" | "title" => ItemKind::Header { text: text.clone() },
+            "label" => ItemKind::Label { text: text.clone() },
             "action" => {
                 let submenu = props.get("to").cloned();
                 if let Some(target) = &submenu {
@@ -384,7 +391,7 @@ impl Compiler {
                         return None;
                     }
                 }
-                ItemKind::Action { label: text.to_string(), submenu }
+                ItemKind::Action { label: text.clone(), submenu }
             }
             "toggle" => {
                 let checked = match props.get("value") {
@@ -397,7 +404,7 @@ impl Compiler {
                         }
                     },
                 };
-                ItemKind::Toggle { label: text.to_string(), checked }
+                ItemKind::Toggle { label: text.clone(), checked }
             }
             "slider" => {
                 let mut parse_f64 = |key: &str, default: Option<f64>| -> Option<f64> {
@@ -431,7 +438,7 @@ impl Compiler {
                     self.error(path, line, "slider value must be between min and max");
                     return None;
                 }
-                ItemKind::Slider { label: text.to_string(), minimum, maximum, step, value }
+                ItemKind::Slider { label: text.clone(), minimum, maximum, step, value }
             }
             "input" | "textarea" => {
                 let style = match props.get("style") {
@@ -464,7 +471,7 @@ impl Compiler {
                     },
                 };
                 ItemKind::Input {
-                    label: text.to_string(),
+                    label: text.clone(),
                     placeholder: props.get("placeholder").cloned().unwrap_or_default(),
                     value,
                     multiline: command == "textarea",
@@ -507,7 +514,7 @@ impl Compiler {
                         }
                     },
                 };
-                ItemKind::Number { label: text.to_string(), value, max_length, style, invert_on_selected }
+                ItemKind::Number { label: text.clone(), value, max_length, style, invert_on_selected }
             }
             "choice" | "multi" => {
                 let Some(raw_options) = props.get("options") else {
@@ -535,7 +542,7 @@ impl Compiler {
                             }
                         },
                     };
-                    ItemKind::Choice { label: text.to_string(), options, value }
+                    ItemKind::Choice { label: text.clone(), options, value }
                 } else {
                     let mut mask: i32 = 0;
                     if let Some(raw) = props.get("value") {
@@ -551,7 +558,7 @@ impl Compiler {
                             }
                         }
                     }
-                    ItemKind::Multi { label: text.to_string(), options, mask }
+                    ItemKind::Multi { label: text.clone(), options, mask }
                 }
             }
             _ => {
@@ -713,8 +720,13 @@ fn tokenize(line: &str) -> Result<Vec<Tok>, String> {
 
 /// Parse a `.qui` file and all of its includes, validating the structure.
 pub fn compile_file(path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {
+    compile_file_with_version(path, "")
+}
+
+/// Like [`compile_file`], substituting `$version` with the given application version.
+pub fn compile_file_with_version(path: impl AsRef<Path>, version: &str) -> Result<Program, Vec<Diagnostic>> {
     let path = path.as_ref();
-    let mut compiler = Compiler::new();
+    let mut compiler = Compiler::new(version.to_string());
     compiler.parse_top_file(path);
     if compiler.menus.is_empty() {
         compiler.error(path, 0, "no menus found");
@@ -1723,6 +1735,15 @@ mod tests {
         let errors = compile_file(dir.join("bad.qui")).unwrap_err();
         assert!(errors.iter().any(|e| e.message.contains("longer than max-length")));
         assert!(errors.iter().any(|e| e.message.contains("max-length must be a positive integer")));
+    }
+
+    #[test]
+    fn substitutes_version_variable() {
+        let dir = temp_dir();
+        fs::write(dir.join("v.qui"), "menu main\n  label v \"Version $version\"\n  action a \"Release $version\"\n").unwrap();
+        let program = compile_file_with_version(dir.join("v.qui"), "9.8.7").unwrap();
+        assert!(matches!(&program.menus[0].items[0].kind, ItemKind::Label { text } if text == "Version 9.8.7"));
+        assert!(matches!(&program.menus[0].items[1].kind, ItemKind::Action { label, .. } if label == "Release 9.8.7"));
     }
 
     #[test]

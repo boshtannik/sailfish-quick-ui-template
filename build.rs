@@ -24,7 +24,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     print_rerun_directives(&manifest_dir.join(UI_ROOT));
 
-    let program = quick_ui_compiler::compile_file(manifest_dir.join(MAIN_UI_FILE)).map_err(|errors| {
+    let app_version = env::var("CARGO_PKG_VERSION")?;
+    println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");
+    let program = quick_ui_compiler::compile_file_with_version(
+        manifest_dir.join(MAIN_UI_FILE),
+        &app_version,
+    )
+    .map_err(|errors| {
         let mut message = String::from("Quick UI declaration errors:\n");
         for error in errors {
             message.push_str(&format!("  {error}\n"));

@@ -272,3 +272,12 @@ cursor-at-end, dots/navigation, and audio is still pending.
   field inverts background/text like other rows. Sample `.qui` fields now use
   `style=none invert-on-selected=true` so selected inputs invert cleanly with
   no border or underline.
+
+## 2026-12-22 — $version substitution and v0.3.0 release
+
+- Added `$version` string substitution in the `.qui` compiler, populated from
+  `CARGO_PKG_VERSION` in `build.rs`; About now shows `Version 0.3.0` via
+  `label about_version "Version $version"`.
+- Bumped app/RPM version to `0.3.0`; README documents `$version`.
+- Built `quick-ui-0.3.0-1.aarch64.rpm` + SRPM; prepared new release and removed
+  v0.2.0.

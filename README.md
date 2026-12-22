@@ -72,6 +72,8 @@ menu main
   (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
 - Theme colors are exposed as `theme-background`, `theme-foreground`,
   `theme-selected-background`, and `theme-selected-foreground`.
+- `$version` in any `.qui` string is replaced at build time with the app
+  version (used by the About screen).
 - Sounds and vibration are configured at initialization through
   `RuntimeOptions` (`SoundConfig`, `VibrationConfig`).
 
