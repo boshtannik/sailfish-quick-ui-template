@@ -263,3 +263,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
   not inverted, so their selected indicator, border and underline now use the
   normal foreground color instead of the (invisible on black) selected text
   color.
+
+- Updated sample `.qui` inputs in Main, Playground and Advanced to explicitly
+  use `style=underlined` (number inputs remain underlined by default).
