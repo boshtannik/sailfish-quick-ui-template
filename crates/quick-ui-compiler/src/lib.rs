@@ -1,0 +1,1700 @@
+//! Parser, validator, and Slint code generator for Quick UI's line-based
+//! declarative menu language.
+//!
+//! `.qui` files contain plain lines, no curly braces:
+//!
+//! ```text
+//! include parts/controls.qui
+//! root main
+//! menu main
+//!   header title "Quick UI"
+//!   toggle invert "Invert colors" value=false
+//!   slider volume "Volume" min=0 max=100 step=5 value=50
+//!   input name "Name" placeholder="Type here"
+//!   action quit "Quit"
+//! ```
+
+use std::collections::HashMap;
+use std::fmt;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const DEFAULT_SLIDER_MIN: f64 = 0.0;
+const DEFAULT_SLIDER_MAX: f64 = 100.0;
+const DEFAULT_SLIDER_STEP: f64 = 1.0;
+const DEFAULT_NUMBER_VALUE: &str = "0";
+const DEFAULT_INPUT_MAX_LENGTH: i32 = 128;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Diagnostic {
+    pub path: PathBuf,
+    pub line: usize,
+    pub message: String,
+}
+
+impl fmt::Display for Diagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.line > 0 {
+            write!(f, "{}:{}: {}", self.path.display(), self.line, self.message)
+        } else {
+            write!(f, "{}: {}", self.path.display(), self.message)
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    pub root_menu: String,
+    pub menus: Vec<Menu>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Menu {
+    pub name: String,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub id: String,
+    pub kind: ItemKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ItemKind {
+    Header { text: String },
+    Label { text: String },
+    Action { label: String, submenu: Option<String> },
+    Toggle { label: String, checked: bool },
+    Slider { label: String, minimum: f64, maximum: f64, step: f64, value: f64 },
+    Input { label: String, placeholder: String, value: String, multiline: bool, style: InputStyle, max_length: i32 },
+    Number { label: String, value: String, max_length: i32 },
+    Choice { label: String, options: Vec<String>, value: i32 },
+    Multi { label: String, options: Vec<String>, mask: i32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputStyle {
+    Underlined,
+    Bordered,
+    None,
+}
+
+impl InputStyle {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "underlined" => Some(Self::Underlined),
+            "bordered" => Some(Self::Bordered),
+            "none" => Some(Self::None),
+            _ => None,
+        }
+    }
+
+    fn is_bordered(self) -> bool {
+        matches!(self, Self::Bordered)
+    }
+
+    fn is_underlined(self) -> bool {
+        matches!(self, Self::Underlined)
+    }
+}
+
+impl ItemKind {
+    pub fn is_selectable(&self) -> bool {
+        !matches!(self, ItemKind::Header { .. } | ItemKind::Label { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Word(String),
+    Str(String),
+    Eq,
+}
+
+struct Compiler {
+    diagnostics: Vec<Diagnostic>,
+    root_menu: Option<(String, PathBuf, usize)>,
+    menus: Vec<Menu>,
+    menu_by_name: HashMap<String, usize>,
+    seen_ids: HashMap<String, (PathBuf, usize)>,
+    include_stack: Vec<PathBuf>,
+}
+
+impl Compiler {
+    fn new() -> Self {
+        Self {
+            diagnostics: Vec::new(),
+            root_menu: None,
+            menus: Vec::new(),
+            menu_by_name: HashMap::new(),
+            seen_ids: HashMap::new(),
+            include_stack: Vec::new(),
+        }
+    }
+
+    fn error(&mut self, path: &Path, line: usize, message: impl Into<String>) {
+        self.diagnostics.push(Diagnostic {
+            path: path.to_path_buf(),
+            line,
+            message: message.into(),
+        });
+    }
+
+    fn parse_top_file(&mut self, path: &Path) {
+        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if self.include_stack.contains(&canonical) {
+            self.error(path, 0, "include cycle detected");
+            return;
+        }
+        self.include_stack.push(canonical);
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) => {
+                self.error(path, 0, format!("cannot read file: {err}"));
+                self.include_stack.pop();
+                return;
+            }
+        };
+        let mut current_menu: Option<usize> = None;
+        for (line_index, raw_line) in text.lines().enumerate() {
+            let line_number = line_index + 1;
+            let tokens = match tokenize(raw_line) {
+                Ok(tokens) => tokens,
+                Err(message) => {
+                    self.error(path, line_number, message);
+                    continue;
+                }
+            };
+            if tokens.is_empty() {
+                continue;
+            }
+            let indented = raw_line.starts_with([' ', '\t']);
+            let Some(command) = tokens.first().and_then(token_word) else {
+                self.error(path, line_number, "expected a command name");
+                continue;
+            };
+            match command {
+                "include" => {
+                    let Some(include_path) = parse_include_path(&tokens, path, line_number, &mut self.diagnostics) else {
+                        continue;
+                    };
+                    if indented {
+                        if let Some(menu_index) = current_menu {
+                            let items = self.parse_fragment(&include_path);
+                            self.menus[menu_index].items.extend(items);
+                        } else {
+                            self.error(path, line_number, "indented include must be inside a menu");
+                        }
+                    } else {
+                        self.parse_top_file(&include_path);
+                        current_menu = None;
+                    }
+                }
+                "root" => {
+                    current_menu = None;
+                    if indented {
+                        self.error(path, line_number, "root must start at column 0");
+                        continue;
+                    }
+                    match tokens.as_slice() {
+                        [_, name] => {
+                            if let Some(name) = token_word(name) {
+                                if !is_identifier(name) {
+                                    self.error(path, line_number, format!("invalid menu name `{name}`"));
+                                } else if let Some((existing, _, _)) = &self.root_menu {
+                                    if existing != name {
+                                        self.error(path, line_number, format!("conflicting root menu `{name}` (already `{existing}`)"));
+                                    }
+                                } else {
+                                    self.root_menu = Some((name.to_string(), path.to_path_buf(), line_number));
+                                }
+                            } else {
+                                self.error(path, line_number, "root expects a menu name");
+                            }
+                        }
+                        _ => self.error(path, line_number, "usage: root <menu>"),
+                    }
+                }
+                "menu" => {
+                    current_menu = None;
+                    if indented {
+                        self.error(path, line_number, "menu must start at column 0");
+                        continue;
+                    }
+                    match tokens.as_slice() {
+                        [_, name] => {
+                            if let Some(name) = token_word(name) {
+                                if !is_identifier(name) {
+                                    self.error(path, line_number, format!("invalid menu name `{name}`"));
+                                } else if self.menu_by_name.contains_key(name) {
+                                    self.error(path, line_number, format!("duplicate menu `{name}`"));
+                                } else {
+                                    let index = self.menus.len();
+                                    self.menus.push(Menu { name: name.to_string(), items: Vec::new() });
+                                    self.menu_by_name.insert(name.to_string(), index);
+                                    current_menu = Some(index);
+                                }
+                            } else {
+                                self.error(path, line_number, "menu expects a name");
+                            }
+                        }
+                        _ => self.error(path, line_number, "usage: menu <name>"),
+                    }
+                }
+                _ => {
+                    if let Some(menu_index) = current_menu {
+                        if let Some(item) = self.parse_item(&tokens, path, line_number) {
+                            self.menus[menu_index].items.push(item);
+                        }
+                    } else {
+                        self.error(path, line_number, format!("unknown command `{command}` outside a menu"));
+                    }
+                }
+            }
+        }
+        self.include_stack.pop();
+    }
+
+    fn parse_fragment(&mut self, path: &Path) -> Vec<Item> {
+        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if self.include_stack.contains(&canonical) {
+            self.error(path, 0, "include cycle detected");
+            return Vec::new();
+        }
+        self.include_stack.push(canonical);
+        let text = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) => {
+                self.error(path, 0, format!("cannot read file: {err}"));
+                self.include_stack.pop();
+                return Vec::new();
+            }
+        };
+        let mut items = Vec::new();
+        for (line_index, raw_line) in text.lines().enumerate() {
+            let line_number = line_index + 1;
+            let tokens = match tokenize(raw_line) {
+                Ok(tokens) => tokens,
+                Err(message) => {
+                    self.error(path, line_number, message);
+                    continue;
+                }
+            };
+            if tokens.is_empty() {
+                continue;
+            }
+            let Some(command) = tokens.first().and_then(token_word) else {
+                self.error(path, line_number, "expected an item or include");
+                continue;
+            };
+            match command {
+                "include" => {
+                    if let Some(include_path) = parse_include_path(&tokens, path, line_number, &mut self.diagnostics) {
+                        items.extend(self.parse_fragment(&include_path));
+                    }
+                }
+                "menu" | "root" => {
+                    self.error(path, line_number, format!("`{command}` is not allowed in an item fragment"));
+                }
+                _ => {
+                    if let Some(item) = self.parse_item(&tokens, path, line_number) {
+                        items.push(item);
+                    }
+                }
+            }
+        }
+        self.include_stack.pop();
+        items
+    }
+
+    fn parse_item(&mut self, tokens: &[Tok], path: &Path, line: usize) -> Option<Item> {
+        let command = tokens.first().and_then(token_word)?;
+        let Some(id) = tokens.get(1).and_then(token_word) else {
+            self.error(path, line, format!("`{command}` expects an item id"));
+            return None;
+        };
+        if !is_identifier(id) {
+            self.error(path, line, format!("invalid item id `{id}`"));
+            return None;
+        }
+        if let Some((prev_path, prev_line)) = self.seen_ids.get(id) {
+            self.error(
+                path,
+                line,
+                format!("duplicate item id `{id}` (first defined at {}:{prev_line})", prev_path.display()),
+            );
+            return None;
+        }
+        let Some(text) = tokens.get(2).and_then(token_text) else {
+            self.error(path, line, format!("`{command}` expects a label string after `{id}`"));
+            return None;
+        };
+        let mut props = HashMap::new();
+        let mut index = 3;
+        while index < tokens.len() {
+            let Some(key) = token_word(&tokens[index]) else {
+                self.error(path, line, format!("expected property name, got {}", token_display(&tokens[index])));
+                return None;
+            };
+            if !is_property_name(key) {
+                self.error(path, line, format!("invalid property name `{key}`"));
+                return None;
+            }
+            if index + 2 >= tokens.len() || !matches!(tokens[index + 1], Tok::Eq) {
+                self.error(path, line, format!("expected `{key}=<value>`"));
+                return None;
+            }
+            let Some(value) = token_text(&tokens[index + 2]) else {
+                self.error(path, line, format!("expected a value after `{key}=`"));
+                return None;
+            };
+            if props.insert(key.to_string(), value.to_string()).is_some() {
+                self.error(path, line, format!("duplicate property `{key}`"));
+                return None;
+            }
+            index += 3;
+        }
+
+        let allowed: &[&str] = match command {
+            "action" => &["to"],
+            "toggle" => &["value"],
+            "slider" => &["min", "max", "step", "value"],
+            "input" | "textarea" => &["placeholder", "value", "style", "max-length"],
+            "number" => &["value", "max-length"],
+            "choice" | "multi" => &["options", "value"],
+            _ => &[],
+        };
+        for key in props.keys() {
+            if !allowed.contains(&key.as_str()) {
+                self.error(path, line, format!("unknown property `{key}` for `{command}`"));
+                return None;
+            }
+        }
+
+        let kind = match command {
+            "header" | "title" => ItemKind::Header { text: text.to_string() },
+            "label" => ItemKind::Label { text: text.to_string() },
+            "action" => {
+                let submenu = props.get("to").cloned();
+                if let Some(target) = &submenu {
+                    if !is_identifier(target) {
+                        self.error(path, line, format!("invalid submenu target `{target}`"));
+                        return None;
+                    }
+                }
+                ItemKind::Action { label: text.to_string(), submenu }
+            }
+            "toggle" => {
+                let checked = match props.get("value") {
+                    None => false,
+                    Some(value) => match parse_bool(value) {
+                        Some(checked) => checked,
+                        None => {
+                            self.error(path, line, "toggle value must be true or false");
+                            return None;
+                        }
+                    },
+                };
+                ItemKind::Toggle { label: text.to_string(), checked }
+            }
+            "slider" => {
+                let mut parse_f64 = |key: &str, default: Option<f64>| -> Option<f64> {
+                    match props.get(key) {
+                        Some(value) => match value.parse::<f64>() {
+                            Ok(number) if number.is_finite() => Some(number),
+                            _ => {
+                                self.error(path, line, format!("slider `{key}` must be a finite number"));
+                                None
+                            }
+                        },
+                        None => default,
+                    }
+                };
+                let minimum = parse_f64("min", Some(DEFAULT_SLIDER_MIN));
+                let maximum = parse_f64("max", Some(DEFAULT_SLIDER_MAX));
+                let step = parse_f64("step", Some(DEFAULT_SLIDER_STEP));
+                let value = parse_f64("value", minimum);
+                let (Some(minimum), Some(maximum), Some(step), Some(value)) = (minimum, maximum, step, value) else {
+                    return None;
+                };
+                if minimum >= maximum {
+                    self.error(path, line, "slider min must be smaller than max");
+                    return None;
+                }
+                if step <= 0.0 {
+                    self.error(path, line, "slider step must be positive");
+                    return None;
+                }
+                if value < minimum || value > maximum {
+                    self.error(path, line, "slider value must be between min and max");
+                    return None;
+                }
+                ItemKind::Slider { label: text.to_string(), minimum, maximum, step, value }
+            }
+            "input" | "textarea" => {
+                let style = match props.get("style") {
+                    None => InputStyle::Underlined,
+                    Some(value) => match InputStyle::parse(value) {
+                        Some(style) => style,
+                        None => {
+                            self.error(path, line, "input style must be underlined, bordered, or none");
+                            return None;
+                        }
+                    },
+                };
+                let Some(max_length) = parse_max_length(props.get("max-length")) else {
+                    self.error(path, line, "max-length must be a positive integer");
+                    return None;
+                };
+                let value = props.get("value").cloned().unwrap_or_default();
+                if value.chars().count() > max_length as usize {
+                    self.error(path, line, "input value is longer than max-length");
+                    return None;
+                }
+                ItemKind::Input {
+                    label: text.to_string(),
+                    placeholder: props.get("placeholder").cloned().unwrap_or_default(),
+                    value,
+                    multiline: command == "textarea",
+                    style,
+                    max_length,
+                }
+            }
+            "number" => {
+                let Some(max_length) = parse_max_length(props.get("max-length")) else {
+                    self.error(path, line, "max-length must be a positive integer");
+                    return None;
+                };
+                let value = props.get("value").cloned().unwrap_or_else(|| DEFAULT_NUMBER_VALUE.to_string());
+                if !value.chars().all(|ch| ch.is_ascii_digit()) {
+                    self.error(path, line, "number value must contain only digits");
+                    return None;
+                }
+                if value.chars().count() > max_length as usize {
+                    self.error(path, line, "number value is longer than max-length");
+                    return None;
+                }
+                ItemKind::Number { label: text.to_string(), value, max_length }
+            }
+            "choice" | "multi" => {
+                let Some(raw_options) = props.get("options") else {
+                    self.error(path, line, format!("`{command}` requires options=\"A,B,C\""));
+                    return None;
+                };
+                let options: Vec<String> = raw_options.split(',').map(|option| option.trim().to_string()).collect();
+                if options.is_empty() || options.iter().any(|option| option.is_empty()) {
+                    self.error(path, line, "options must be a comma-separated list of non-empty labels");
+                    return None;
+                }
+                let mut unique = std::collections::HashSet::new();
+                if options.iter().any(|option| !unique.insert(option)) {
+                    self.error(path, line, "options must not contain duplicate labels");
+                    return None;
+                }
+                if command == "choice" {
+                    let value = match props.get("value") {
+                        None => 0,
+                        Some(raw) => match raw.parse::<i32>() {
+                            Ok(value) if value >= 0 && (value as usize) < options.len() => value,
+                            _ => {
+                                self.error(path, line, "choice value must be an option index");
+                                return None;
+                            }
+                        },
+                    };
+                    ItemKind::Choice { label: text.to_string(), options, value }
+                } else {
+                    let mut mask: i32 = 0;
+                    if let Some(raw) = props.get("value") {
+                        for part in raw.split(',').map(str::trim).filter(|part| !part.is_empty()) {
+                            match part.parse::<usize>() {
+                                Ok(index) if index < options.len() => {
+                                    mask |= 1_i32 << index;
+                                }
+                                _ => {
+                                    self.error(path, line, "multi value must be a list of option indices");
+                                    return None;
+                                }
+                            }
+                        }
+                    }
+                    ItemKind::Multi { label: text.to_string(), options, mask }
+                }
+            }
+            _ => {
+                self.error(path, line, format!("unknown item type `{command}`"));
+                return None;
+            }
+        };
+        self.seen_ids.insert(id.to_string(), (path.to_path_buf(), line));
+        Some(Item { id: id.to_string(), kind })
+    }
+}
+
+fn parse_include_path(tokens: &[Tok], current_file: &Path, line: usize, diagnostics: &mut Vec<Diagnostic>) -> Option<PathBuf> {
+    let path = match tokens {
+        [_, token] => token_text(token).map(|s| s.to_string()),
+        _ => None,
+    };
+    let Some(path) = path else {
+        diagnostics.push(Diagnostic {
+            path: current_file.to_path_buf(),
+            line,
+            message: "usage: include <path>".to_string(),
+        });
+        return None;
+    };
+    let path = PathBuf::from(path);
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        Some(current_file.parent().unwrap_or_else(|| Path::new(".")).join(path))
+    }
+}
+
+fn token_word(token: &Tok) -> Option<&str> {
+    match token {
+        Tok::Word(word) => Some(word),
+        _ => None,
+    }
+}
+
+fn token_text(token: &Tok) -> Option<&str> {
+    match token {
+        Tok::Word(word) | Tok::Str(word) => Some(word),
+        Tok::Eq => None,
+    }
+}
+
+fn token_display(token: &Tok) -> String {
+    match token {
+        Tok::Word(word) | Tok::Str(word) => format!("`{word}`"),
+        Tok::Eq => "`=`".to_string(),
+    }
+}
+
+fn parse_max_length(value: Option<&String>) -> Option<i32> {
+    match value {
+        None => Some(DEFAULT_INPUT_MAX_LENGTH),
+        Some(raw) => raw.parse::<i32>().ok().filter(|length| *length > 0),
+    }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn is_property_name(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else { return false };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
+}
+
+fn is_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else { return false };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn tokenize(line: &str) -> Result<Vec<Tok>, String> {
+    let mut tokens = Vec::new();
+    let chars: Vec<char> = line.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if ch.is_whitespace() {
+            index += 1;
+            continue;
+        }
+        if ch == '#' {
+            break;
+        }
+        if ch == '=' {
+            tokens.push(Tok::Eq);
+            index += 1;
+            continue;
+        }
+        if ch == '"' {
+            index += 1;
+            let mut value = String::new();
+            let mut closed = false;
+            while index < chars.len() {
+                let c = chars[index];
+                index += 1;
+                if c == '"' {
+                    closed = true;
+                    break;
+                }
+                if c == '\\' {
+                    if index >= chars.len() {
+                        return Err("unterminated escape in string".to_string());
+                    }
+                    let escaped = chars[index];
+                    index += 1;
+                    match escaped {
+                        'n' => value.push('\n'),
+                        'r' => value.push('\r'),
+                        't' => value.push('\t'),
+                        '"' => value.push('"'),
+                        '\\' => value.push('\\'),
+                        _ => return Err(format!("unknown escape `\\{escaped}`")),
+                    }
+                } else {
+                    value.push(c);
+                }
+            }
+            if !closed {
+                return Err("unterminated string literal".to_string());
+            }
+            tokens.push(Tok::Str(value));
+            continue;
+        }
+        let mut word = String::new();
+        while index < chars.len() {
+            let c = chars[index];
+            if c.is_whitespace() || c == '=' || c == '#' {
+                break;
+            }
+            if c == '"' {
+                return Err("unexpected quote inside unquoted token".to_string());
+            }
+            word.push(c);
+            index += 1;
+        }
+        if !word.is_empty() {
+            tokens.push(Tok::Word(word));
+        }
+    }
+    Ok(tokens)
+}
+
+/// Parse a `.qui` file and all of its includes, validating the structure.
+pub fn compile_file(path: impl AsRef<Path>) -> Result<Program, Vec<Diagnostic>> {
+    let path = path.as_ref();
+    let mut compiler = Compiler::new();
+    compiler.parse_top_file(path);
+    if compiler.menus.is_empty() {
+        compiler.error(path, 0, "no menus found");
+    }
+    let root_menu = match compiler.root_menu.clone() {
+        Some((name, _, _)) => {
+            if !compiler.menu_by_name.contains_key(&name) {
+                compiler.error(path, 0, format!("root menu `{name}` is not defined"));
+            }
+            name
+        }
+        None => {
+            if compiler.menu_by_name.contains_key("main") {
+                "main".to_string()
+            } else if let Some(first) = compiler.menus.first() {
+                first.name.clone()
+            } else {
+                String::new()
+            }
+        }
+    };
+    let missing_targets: Vec<(String, String)> = compiler
+        .menus
+        .iter()
+        .flat_map(|menu| menu.items.iter())
+        .filter_map(|item| match &item.kind {
+            ItemKind::Action { submenu: Some(target), .. }
+                if !compiler.menu_by_name.contains_key(target) =>
+            {
+                Some((item.id.clone(), target.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    for (item_id, target) in missing_targets {
+        compiler.error(path, 0, format!("action `{item_id}` targets unknown menu `{target}`"));
+    }
+    if compiler.diagnostics.is_empty() {
+        Ok(Program { root_menu, menus: compiler.menus })
+    } else {
+        Err(compiler.diagnostics)
+    }
+}
+
+fn slint_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn slint_float(value: f64) -> String {
+    let text = format!("{value}");
+    if text.contains('.') || text.contains('e') || text.contains('E') {
+        text
+    } else {
+        format!("{text}.0")
+    }
+}
+
+fn row_id(index: usize, id: &str) -> String {
+    format!("row_{index}_{id}")
+}
+
+/// Generate the Slint source for the parsed program.
+pub fn generate_slint(program: &Program) -> String {
+    let mut out = String::new();
+    out.push_str("// Generated by quick-ui-compiler. Do not edit by hand.\n\n");
+    out.push_str("import { QuickUiAction, QuickUiHeader, QuickUiInput, QuickUiLabel, QuickUiMetrics, QuickUiSlider, QuickUiToggle } from \"@quick-ui\";\n\n");
+    out.push_str("export enum QuickUiSound {\n    select,\n    good,\n    bad,\n    error,\n}\n\n");
+
+    for menu in &program.menus {
+        generate_menu_component(&mut out, menu);
+        out.push('\n');
+    }
+
+    generate_root_component(&mut out, program);
+    out
+}
+
+const SOUND_SELECT: &str = "QuickUiSound.select";
+const SOUND_GOOD: &str = "QuickUiSound.good";
+const SOUND_BAD: &str = "QuickUiSound.bad";
+const SOUND_ERROR: &str = "QuickUiSound.error";
+
+fn generate_menu_component(out: &mut String, menu: &Menu) {
+    let selectable: Vec<(usize, usize, &Item)> = menu
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.kind.is_selectable())
+        .enumerate()
+        .map(|(ordinal, (index, item))| (ordinal, index, item))
+        .collect();
+
+    out.push_str(&format!("component QuickUiMenu_{} inherits Rectangle {{\n", menu.name));
+    out.push_str("    in property <color> theme-background;\n");
+    out.push_str("    in property <color> theme-foreground;\n");
+    out.push_str("    in property <color> theme-selected-background;\n");
+    out.push_str("    in property <color> theme-selected-foreground;\n");
+    out.push_str("    in property <bool> can-go-back;\n");
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Toggle { checked, .. } => {
+                out.push_str(&format!("    in-out property <bool> {}_checked: {};\n", item.id, if *checked { "true" } else { "false" }));
+                out.push_str(&format!("    callback {}_toggled(bool);\n", item.id));
+            }
+            ItemKind::Slider { value, .. } => {
+                out.push_str(&format!("    in-out property <float> {}_value: {};\n", item.id, slint_float(*value)));
+                out.push_str(&format!("    callback {}_changed(float);\n", item.id));
+            }
+            ItemKind::Input { value, .. } | ItemKind::Number { value, .. } => {
+                out.push_str(&format!("    in-out property <string> {}_text: {};\n", item.id, slint_string(value)));
+                out.push_str(&format!("    callback {}_edited(string);\n", item.id));
+            }
+            ItemKind::Action { .. } => {
+                out.push_str(&format!("    callback {}_triggered();\n", item.id));
+            }
+            ItemKind::Choice { value, .. } => {
+                out.push_str(&format!("    in-out property <int> {}_value: {value};\n", item.id));
+                out.push_str(&format!("    callback {}_changed(int);\n", item.id));
+            }
+            ItemKind::Multi { options, mask, .. } => {
+                for (k, _) in options.iter().enumerate() {
+                    let checked = (*mask & (1 << k)) != 0;
+                    out.push_str(&format!("    in-out property <bool> {}_{k}_checked: {};\n", item.id, if checked { "true" } else { "false" }));
+                }
+                out.push_str(&format!("    callback {}_changed();\n", item.id));
+            }
+            ItemKind::Header { .. } | ItemKind::Label { .. } => {}
+        }
+    }
+    out.push_str("    callback menu-cancelled();\n");
+    out.push_str("    callback menu-requested(menu: string);\n");
+    out.push_str("    callback menu-limit-text(text: string, max_length: int) -> string;\n");
+    out.push_str("    callback menu-sound(sound: QuickUiSound);\n\n");
+    out.push_str("    property <bool> editing: false;\n");
+    out.push_str("    property <bool> slider-editing: false;\n");
+    for item in &menu.items {
+        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
+            out.push_str(&format!("    property <bool> chooser-open-{}: false;\n", item.id));
+            out.push_str(&format!("    property <int> chooser-highlight-{}: 0;\n", item.id));
+        }
+    }
+    out.push_str("    in-out property <int> selected: 0;\n");
+    out.push_str(&format!("    property <int> selectable-count: {};\n", selectable.len()));
+    out.push_str("    background: root.theme-background;\n\n");
+
+    // Selected row geometry helpers.
+    out.push_str("    function selected-y() -> length {\n");
+    if selectable.is_empty() {
+        out.push_str("        return 0px;\n");
+    } else {
+        for (ordinal, index, item) in &selectable {
+            out.push_str(&format!(
+                "        if (root.selected == {ordinal}) {{ return {}.y; }}\n",
+                row_id(*index, &item.id)
+            ));
+        }
+        out.push_str("        return 0px;\n");
+    }
+    out.push_str("    }\n\n");
+    out.push_str("    function selected-height() -> length {\n");
+    if selectable.is_empty() {
+        out.push_str("        return 0px;\n");
+    } else {
+        for (ordinal, index, item) in &selectable {
+            out.push_str(&format!(
+                "        if (root.selected == {ordinal}) {{ return {}.height; }}\n",
+                row_id(*index, &item.id)
+            ));
+        }
+        out.push_str("        return 0px;\n");
+    }
+    out.push_str("    }\n\n");
+
+    // Current selected value text for choice/multi rows.
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Choice { options, .. } => {
+                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
+                for (k, option) in options.iter().enumerate() {
+                    out.push_str(&format!(
+                        "        if (root.{}_value == {k}) {{ return {}; }}\n",
+                        item.id,
+                        slint_string(option)
+                    ));
+                }
+                out.push_str("        return \"\";\n");
+                out.push_str("    }\n\n");
+            }
+            ItemKind::Multi { options, .. } => {
+                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
+                let mut sum = String::new();
+                for k in 0..options.len() {
+                    if k > 0 {
+                        sum.push_str(" + ");
+                    }
+                    sum.push_str(&format!("(root.{}_{k}_checked ? 1 : 0)", item.id));
+                }
+                out.push_str(&format!(
+                    "        return \"\" + ({sum}) + \"/{}\";\n",
+                    options.len()
+                ));
+                out.push_str("    }\n\n");
+            }
+            _ => {}
+        }
+    }
+
+    // Whether the back dot should be visible (submenu, slider edit, or chooser).
+    out.push_str("    function show-back-dot() -> bool {\n");
+    out.push_str("        if (root.can-go-back || root.slider-editing) { return true; }\n");
+    for item in &menu.items {
+        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
+            out.push_str(&format!("        if (root.chooser-open-{}) {{ return true; }}\n", item.id));
+        }
+    }
+    out.push_str("        return false;\n");
+    out.push_str("    }\n\n");
+
+    // Close any open chooser overlay.
+    out.push_str("    function close-choosers() {\n");
+    for item in &menu.items {
+        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
+            out.push_str(&format!("        root.chooser-open-{} = false;\n", item.id));
+        }
+    }
+    out.push_str("    }\n\n");
+
+    // Selection navigation / slider adjustment / chooser navigation.
+    out.push_str("    function select-by(delta: int) {\n");
+    out.push_str("        if (root.editing) { return; }\n");
+    for item in &menu.items {
+        if let ItemKind::Choice { options, .. } = &item.kind {
+            let last = options.len().saturating_sub(1);
+            out.push_str(&format!(
+                "        if (root.chooser-open-{id}) {{\n            let next = clamp(root.chooser-highlight-{id} + delta, 0, {last});\n            if (next != root.chooser-highlight-{id}) {{\n                root.chooser-highlight-{id} = next;\n                root.menu-sound({SOUND_SELECT});\n            }} else {{\n                root.menu-sound({SOUND_ERROR});\n            }}\n            return;\n        }}\n",
+                id = item.id
+            ));
+        }
+        if let ItemKind::Multi { options, .. } = &item.kind {
+            let last = options.len().saturating_sub(1);
+            out.push_str(&format!(
+                "        if (root.chooser-open-{id}) {{\n            let next = clamp(root.chooser-highlight-{id} + delta, 0, {last});\n            if (next != root.chooser-highlight-{id}) {{\n                root.chooser-highlight-{id} = next;\n                root.menu-sound({SOUND_SELECT});\n            }} else {{\n                root.menu-sound({SOUND_ERROR});\n            }}\n            return;\n        }}\n",
+                id = item.id
+            ));
+        }
+    }
+    out.push_str("        if (root.slider-editing) {\n");
+    for (ordinal, index, item) in &selectable {
+        if let ItemKind::Slider { minimum, maximum, step, .. } = &item.kind {
+            let _ = index;
+            out.push_str(&format!(
+                "            if (root.selected == {ordinal}) {{\n                let next = clamp(root.{id}_value - delta * {step}, {min}, {max});\n                if (next != root.{id}_value) {{\n                    root.{id}_value = next;\n                    root.{id}_changed(next);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{\n                    root.menu-sound({SOUND_ERROR});\n                }}\n                return;\n            }}\n",
+                id = item.id,
+                step = slint_float(*step),
+                min = slint_float(*minimum),
+                max = slint_float(*maximum),
+            ));
+        }
+    }
+    out.push_str(&format!("            root.menu-sound({SOUND_ERROR});\n"));
+    out.push_str("            return;\n");
+    out.push_str("        }\n");
+    out.push_str("        if (root.selectable-count <= 0 || delta == 0) {\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_ERROR});\n"));
+    out.push_str("            return;\n");
+    out.push_str("        }\n");
+    out.push_str("        let next = clamp(root.selected + delta, 0, root.selectable-count - 1);\n");
+    out.push_str("        if (next != root.selected) {\n");
+    out.push_str("            root.selected = next;\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_SELECT});\n"));
+    out.push_str("        } else {\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_ERROR});\n"));
+    out.push_str("        }\n");
+    out.push_str("    }\n\n");
+
+    // Focus helpers for text inputs.
+    out.push_str("    function blur-selected-input() {\n");
+    for (ordinal, index, item) in &selectable {
+        if matches!(item.kind, ItemKind::Input { .. } | ItemKind::Number { .. }) {
+            out.push_str(&format!(
+                "        if (root.selected == {ordinal}) {{ {}.clear-focus-input(); return; }}\n",
+                row_id(*index, &item.id)
+            ));
+        }
+    }
+    out.push_str("    }\n\n");
+
+    // Activate selected row (swipe right / keyboard right).
+    out.push_str("    function activate() {\n");
+    out.push_str("        if (root.editing) { return; }\n");
+    for item in &menu.items {
+        if let ItemKind::Choice { options, .. } = &item.kind {
+            let _ = options;
+            out.push_str(&format!(
+                "        if (root.chooser-open-{id}) {{\n            root.{id}_value = root.chooser-highlight-{id};\n            root.{id}_changed(root.{id}_value);\n            root.chooser-open-{id} = false;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                id = item.id
+            ));
+        }
+        if let ItemKind::Multi { options, .. } = &item.kind {
+            for k in 0..options.len() {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id} && root.chooser-highlight-{id} == {k}) {{\n            root.{id}_{k}_checked = !root.{id}_{k}_checked;\n            root.{id}_changed();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+        }
+    }
+    out.push_str("        if (root.slider-editing) {\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_ERROR});\n"));
+    out.push_str("            return;\n");
+    out.push_str("        }\n");
+    for (ordinal, index, item) in &selectable {
+        let rid = row_id(*index, &item.id);
+        match &item.kind {
+            ItemKind::Action { submenu, .. } => {
+                let request = match submenu {
+                    Some(target) => format!("root.menu-requested({}); ", slint_string(target)),
+                    None => String::new(),
+                };
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{ root.{}_triggered(); {request}root.menu-sound({SOUND_GOOD}); return; }}\n",
+                    item.id
+                ));
+            }
+            ItemKind::Toggle { .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.{}_checked = !root.{}_checked;\n            root.{}_toggled(root.{}_checked);\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    item.id, item.id, item.id, item.id
+                ));
+            }
+            ItemKind::Slider { .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.slider-editing = true;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n"
+                ));
+            }
+            ItemKind::Input { .. } | ItemKind::Number { .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.editing = true;\n            {rid}.focus-input();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n"
+                ));
+            }
+            ItemKind::Choice { value: _, .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.chooser-open-{id} = true;\n            root.chooser-highlight-{id} = root.{id}_value;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            ItemKind::Multi { .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.chooser-open-{id} = true;\n            root.chooser-highlight-{id} = 0;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            ItemKind::Header { .. } | ItemKind::Label { .. } => {}
+        }
+    }
+    out.push_str(&format!("        root.menu-sound({SOUND_ERROR});\n"));
+    out.push_str("    }\n\n");
+
+    // Cancel / swipe left / keyboard left.
+    out.push_str("    function cancel() {\n");
+    out.push_str("        if (root.editing) {\n");
+    out.push_str("            root.blur-selected-input();\n");
+    out.push_str("            root.editing = false;\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_BAD});\n"));
+    out.push_str("            key-focus.focus();\n");
+    out.push_str("            return;\n");
+    out.push_str("        }\n");
+    out.push_str("        if (root.slider-editing) {\n");
+    out.push_str("            root.slider-editing = false;\n");
+    out.push_str(&format!("            root.menu-sound({SOUND_BAD});\n"));
+    out.push_str("            return;\n");
+    out.push_str("        }\n");
+    let chooser_condition = menu
+        .items
+        .iter()
+        .filter(|item| matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }))
+        .map(|item| format!("root.chooser-open-{}", item.id))
+        .collect::<Vec<_>>()
+        .join(" || ");
+    if !chooser_condition.is_empty() {
+        out.push_str(&format!("        if ({chooser_condition}) {{\n"));
+        out.push_str("            root.close-choosers();\n");
+        out.push_str(&format!("            root.menu-sound({SOUND_BAD});\n"));
+        out.push_str("            return;\n");
+        out.push_str("        }\n");
+    }
+    out.push_str(&format!("        root.menu-sound({SOUND_BAD});\n"));
+    out.push_str("        root.menu-cancelled();\n");
+    out.push_str("    }\n\n");
+
+    // Content.
+    out.push_str("    flick := Flickable {\n");
+    out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+    out.push_str("        interactive: false;\n");
+    out.push_str("        mouse-drag-pan-enabled: false;\n");
+    out.push_str("        content-width: flick.width;\n");
+    out.push_str("        property <length> desired-y: max(0px, min(max(0px, content-layout.height - flick.height), root.selected-y() - (flick.height - root.selected-height()) / 2));\n");
+    out.push_str("        content-y: -flick.desired-y;\n\n");
+    out.push_str("        content-layout := VerticalLayout {\n");
+    out.push_str("            width: flick.width;\n            padding: QuickUiMetrics.menu-padding;\n            spacing: QuickUiMetrics.row-spacing;\n\n");
+
+    for (index, item) in menu.items.iter().enumerate() {
+        let rid = row_id(index, &item.id);
+        let ordinal = selectable.iter().find(|(_, item_index, _)| *item_index == index).map(|(ordinal, _, _)| *ordinal);
+        match &item.kind {
+            ItemKind::Header { text } => {
+                out.push_str(&format!(
+                    "            {rid} := QuickUiHeader {{ text: {}; foreground-color: root.theme-foreground; }}\n",
+                    slint_string(text)
+                ));
+            }
+            ItemKind::Label { text } => {
+                out.push_str(&format!(
+                    "            {rid} := QuickUiLabel {{ text: {}; foreground-color: root.theme-foreground; }}\n",
+                    slint_string(text)
+                ));
+            }
+            ItemKind::Action { label, submenu } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                let has_submenu = if submenu.is_some() { "true" } else { "false" };
+                out.push_str(&format!(
+                    "            {rid} := QuickUiAction {{ label: {}; value-text: \"\"; has-submenu: {has_submenu}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label)
+                ));
+            }
+            ItemKind::Toggle { label, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiToggle {{ label: {}; checked: root.{}_checked; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label),
+                    item.id
+                ));
+            }
+            ItemKind::Slider { label, minimum, maximum, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiSlider {{ label: {}; value: root.{}_value; minimum: {}; maximum: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label),
+                    item.id,
+                    slint_float(*minimum),
+                    slint_float(*maximum)
+                ));
+            }
+            ItemKind::Input { label, placeholder, multiline, style, max_length, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: {}; max-length: {max_length}; text <=> root.{}_text; multiline: {}; numeric: false; bordered: {}; underlined: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    slint_string(label),
+                    slint_string(placeholder),
+                    item.id,
+                    if *multiline { "true" } else { "false" },
+                    if style.is_bordered() { "true" } else { "false" },
+                    if style.is_underlined() { "true" } else { "false" },
+                    item.id,
+                    item.id,
+                    item.id
+                ));
+            }
+            ItemKind::Number { label, max_length, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: \"\"; max-length: {max_length}; text <=> root.{}_text; multiline: false; numeric: true; bordered: false; underlined: true; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    slint_string(label),
+                    item.id,
+                    item.id,
+                    item.id,
+                    item.id
+                ));
+            }
+            ItemKind::Choice { label, .. } | ItemKind::Multi { label, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiAction {{ label: {}; value-text: root.value-text-{}(); has-submenu: true; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label),
+                    item.id
+                ));
+            }
+        }
+    }
+    out.push_str("        }\n");
+    out.push_str("    }\n\n");
+
+    // Slider edit overlay: show only the active slider.
+    for (ordinal, index, item) in &selectable {
+        if let ItemKind::Slider { label, minimum, maximum, .. } = &item.kind {
+            let _ = index;
+            out.push_str(&format!(
+                "    if root.slider-editing && root.selected == {ordinal} : Rectangle {{\n"
+            ));
+            out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+            out.push_str("        background: root.theme-background;\n");
+            out.push_str("        VerticalLayout {\n");
+            out.push_str("            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n");
+            out.push_str("            padding-top: QuickUiMetrics.back-dot-inset + QuickUiMetrics.dot-size + QuickUiMetrics.row-spacing;\n");
+            out.push_str("            spacing: QuickUiMetrics.row-spacing;\n");
+            out.push_str(&format!(
+                "            QuickUiSlider {{ label: {}; value: root.{id}_value; minimum: {min}; maximum: {max}; selected: true; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                slint_string(label),
+                id = item.id,
+                min = slint_float(*minimum),
+                max = slint_float(*maximum),
+            ));
+            out.push_str("        }\n");
+            out.push_str("    }\n\n");
+        }
+    }
+
+    // Chooser overlays.
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Choice { label, options, .. } => {
+                out.push_str(&format!("    if root.chooser-open-{id} : Rectangle {{\n", id = item.id));
+                out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+                out.push_str("        background: root.theme-background;\n");
+                out.push_str("        VerticalLayout {\n");
+                out.push_str("            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n            spacing: QuickUiMetrics.row-spacing;\n");
+                out.push_str(&format!(
+                    "            QuickUiHeader {{ text: {}; foreground-color: root.theme-foreground; }}\n",
+                    slint_string(label)
+                ));
+                for (k, option) in options.iter().enumerate() {
+                    out.push_str(&format!(
+                        "            QuickUiAction {{ label: {}; has-submenu: root.{id}_value == {k}; selected: root.chooser-highlight-{id} == {k}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                        slint_string(option),
+                        id = item.id
+                    ));
+                }
+                out.push_str("        }\n    }\n\n");
+            }
+            ItemKind::Multi { label, options, .. } => {
+                out.push_str(&format!("    if root.chooser-open-{id} : Rectangle {{\n", id = item.id));
+                out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+                out.push_str("        background: root.theme-background;\n");
+                out.push_str("        VerticalLayout {\n");
+                out.push_str("            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n            spacing: QuickUiMetrics.row-spacing;\n");
+                out.push_str(&format!(
+                    "            QuickUiHeader {{ text: {}; foreground-color: root.theme-foreground; }}\n",
+                    slint_string(label)
+                ));
+                for (k, option) in options.iter().enumerate() {
+                    out.push_str(&format!(
+                        "            QuickUiToggle {{ label: {}; checked: root.{id}_{k}_checked; selected: root.chooser-highlight-{id} == {k}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                        slint_string(option),
+                        id = item.id
+                    ));
+                }
+                out.push_str("        }\n    }\n\n");
+            }
+            _ => {}
+        }
+    }
+
+    // Back indicator dot in the upper-left corner on submenus/edit modes/choosers.
+    out.push_str("    if root.show-back-dot() : Rectangle {\n");
+    out.push_str("        x: QuickUiMetrics.back-dot-inset;\n");
+    out.push_str("        y: QuickUiMetrics.back-dot-inset;\n");
+    out.push_str("        width: QuickUiMetrics.dot-size;\n");
+    out.push_str("        height: QuickUiMetrics.dot-size;\n");
+    out.push_str("        border-radius: QuickUiMetrics.dot-radius;\n");
+    out.push_str("        background: root.theme-foreground;\n");
+    out.push_str("    }\n\n");
+
+    // Keyboard focus for PC arrow navigation (and hardware keyboards).
+    out.push_str("    key-focus := FocusScope {\n");
+    out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+    out.push_str("        focus-on-click: false;\n");
+    out.push_str("        key-pressed(event) => {\n");
+    out.push_str("            if (root.editing) { return reject; }\n");
+    out.push_str("            if (event.text == Key.DownArrow) { root.select-by(1); return accept; }\n");
+    out.push_str("            if (event.text == Key.UpArrow) { root.select-by(-1); return accept; }\n");
+    out.push_str("            if (event.text == Key.RightArrow) { root.activate(); return accept; }\n");
+    out.push_str("            if (event.text == Key.LeftArrow) { root.cancel(); return accept; }\n");
+    out.push_str("            return reject;\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+    out.push_str("    init => { key-focus.focus(); }\n\n");
+
+    // Full-screen swipe layer. Touch-only interaction; it sits above the menu.
+    out.push_str("    swipe-area := TouchArea {\n");
+    out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n");
+    out.push_str("        property <length> start-x: 0px;\n");
+    out.push_str("        property <length> start-y: 0px;\n");
+    out.push_str("        property <bool> tracking: false;\n");
+    out.push_str("        property <bool> horizontal: false;\n");
+    out.push_str("        property <bool> vertical: false;\n");
+    out.push_str("        property <int> last-steps: 0;\n");
+    out.push_str("        pointer-event(event) => {\n");
+    out.push_str("            if (event.kind == PointerEventKind.down) {\n");
+    out.push_str("                self.tracking = true;\n");
+    out.push_str("                self.horizontal = false;\n");
+    out.push_str("                self.vertical = false;\n");
+    out.push_str("                self.last-steps = 0;\n");
+    out.push_str("                self.start-x = self.mouse-x;\n");
+    out.push_str("                self.start-y = self.mouse-y;\n");
+    out.push_str("            } else if (event.kind == PointerEventKind.move && self.tracking) {\n");
+    out.push_str("                let dx = self.mouse-x - self.start-x;\n");
+    out.push_str("                let dy = self.mouse-y - self.start-y;\n");
+    out.push_str("                if (!self.horizontal && !self.vertical) {\n");
+    out.push_str("                    if (abs(dx) >= QuickUiMetrics.swipe-step || abs(dy) >= QuickUiMetrics.swipe-step) {\n");
+    out.push_str("                        if (abs(dx) >= abs(dy)) { self.horizontal = true; } else { self.vertical = true; }\n");
+    out.push_str("                    }\n");
+    out.push_str("                }\n");
+    out.push_str("                if (self.vertical) {\n");
+    out.push_str("                    let magnitude = floor(abs(dy) / QuickUiMetrics.swipe-step);\n");
+    out.push_str("                    let signed_steps = dy >= 0px ? magnitude : -magnitude;\n");
+    out.push_str("                    if (signed_steps != self.last-steps) {\n");
+    out.push_str("                        root.select-by(signed_steps - self.last-steps);\n");
+    out.push_str("                        self.last-steps = signed_steps;\n");
+    out.push_str("                    }\n");
+    out.push_str("                }\n");
+    out.push_str("            } else if (event.kind == PointerEventKind.up && self.tracking) {\n");
+    out.push_str("                self.tracking = false;\n");
+    out.push_str("                if (self.horizontal) {\n");
+    out.push_str("                    let dx = self.mouse-x - self.start-x;\n");
+    out.push_str("                    if (abs(dx) >= QuickUiMetrics.swipe-step) {\n");
+    out.push_str("                        if (dx > 0px) { root.activate(); } else { root.cancel(); }\n");
+    out.push_str("                    }\n");
+    out.push_str("                }\n");
+    out.push_str("            } else if (event.kind == PointerEventKind.cancel) {\n");
+    out.push_str("                self.tracking = false;\n");
+    out.push_str("            }\n");
+    out.push_str("        }\n");
+    out.push_str("    }\n");
+    out.push_str("}\n");
+}
+
+fn generate_root_component(out: &mut String, program: &Program) {
+    out.push_str("export component QuickUiWindow inherits Window {\n");
+    out.push_str("    in-out property <color> theme-background: #000000;\n");
+    out.push_str("    in-out property <color> theme-foreground: #ffffff;\n");
+    out.push_str("    in-out property <color> theme-selected-background: #ffffff;\n");
+    out.push_str("    in-out property <color> theme-selected-foreground: #000000;\n");
+    out.push_str(&format!("    in-out property <string> active-menu: {};\n", slint_string(&program.root_menu)));
+    out.push_str("    in-out property <bool> can-go-back: false;\n");
+    for menu in &program.menus {
+        out.push_str(&format!("    in-out property <int> menu-selected-{}: 0;\n", menu.name));
+    }
+    for menu in &program.menus {
+        for item in &menu.items {
+            match &item.kind {
+                ItemKind::Toggle { checked, .. } => {
+                    out.push_str(&format!("    in-out property <bool> {}_checked: {};\n", item.id, if *checked { "true" } else { "false" }));
+                    out.push_str(&format!("    callback {}_toggled(bool);\n", item.id));
+                }
+                ItemKind::Slider { value, .. } => {
+                    out.push_str(&format!("    in-out property <float> {}_value: {};\n", item.id, slint_float(*value)));
+                    out.push_str(&format!("    callback {}_changed(float);\n", item.id));
+                }
+                ItemKind::Input { value, .. } | ItemKind::Number { value, .. } => {
+                    out.push_str(&format!("    in-out property <string> {}_text: {};\n", item.id, slint_string(value)));
+                    out.push_str(&format!("    callback {}_edited(string);\n", item.id));
+                }
+                ItemKind::Action { .. } => {
+                    out.push_str(&format!("    callback {}_triggered();\n", item.id));
+                }
+                ItemKind::Choice { value, .. } => {
+                    out.push_str(&format!("    in-out property <int> {}_value: {value};\n", item.id));
+                    out.push_str(&format!("    callback {}_changed(int);\n", item.id));
+                }
+                ItemKind::Multi { options, mask, .. } => {
+                    for (k, _) in options.iter().enumerate() {
+                        let checked = (*mask & (1 << k)) != 0;
+                        out.push_str(&format!("    in-out property <bool> {}_{k}_checked: {};\n", item.id, if checked { "true" } else { "false" }));
+                    }
+                    out.push_str(&format!("    callback {}_changed();\n", item.id));
+                }
+                ItemKind::Header { .. } | ItemKind::Label { .. } => {}
+            }
+        }
+    }
+    out.push_str("    callback cancelled();\n");
+    out.push_str("    callback menu-requested(menu: string);\n");
+    out.push_str("    callback limit-text(text: string, max_length: int) -> string;\n");
+    out.push_str("    callback play-sound(sound: QuickUiSound);\n\n");
+    out.push_str("    background: root.theme-background;\n");
+    out.push_str("    default-font-size: QuickUiMetrics.body-font-size;\n\n");
+
+    for menu in &program.menus {
+        out.push_str(&format!("    if root.active-menu == {}: QuickUiMenu_{} {{\n", slint_string(&menu.name), menu.name));
+        out.push_str("        x: 0px;\n        y: 0px;\n        width: 100%;\n        height: 100%;\n");
+        out.push_str("        theme-background: root.theme-background;\n");
+        out.push_str("        theme-foreground: root.theme-foreground;\n");
+        out.push_str("        theme-selected-background: root.theme-selected-background;\n");
+        out.push_str("        theme-selected-foreground: root.theme-selected-foreground;\n");
+        out.push_str("        can-go-back: root.can-go-back;\n");
+        out.push_str(&format!("        selected <=> root.menu-selected-{};\n", menu.name));
+        for item in &menu.items {
+            match &item.kind {
+                ItemKind::Toggle { .. } => {
+                    out.push_str(&format!("        {}_checked <=> root.{}_checked;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_toggled(v) => {{ root.{}_toggled(v); }}\n", item.id, item.id));
+                }
+                ItemKind::Slider { .. } => {
+                    out.push_str(&format!("        {}_value <=> root.{}_value;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_changed(v) => {{ root.{}_changed(v); }}\n", item.id, item.id));
+                }
+                ItemKind::Input { .. } | ItemKind::Number { .. } => {
+                    out.push_str(&format!("        {}_text <=> root.{}_text;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_edited(v) => {{ root.{}_edited(v); }}\n", item.id, item.id));
+                }
+                ItemKind::Action { .. } => {
+                    out.push_str(&format!("        {}_triggered => {{ root.{}_triggered(); }}\n", item.id, item.id));
+                }
+                ItemKind::Choice { .. } => {
+                    out.push_str(&format!("        {}_value <=> root.{}_value;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_changed(v) => {{ root.{}_changed(v); }}\n", item.id, item.id));
+                }
+                ItemKind::Multi { options, .. } => {
+                    for (k, _) in options.iter().enumerate() {
+                        out.push_str(&format!("        {}_{k}_checked <=> root.{}_{k}_checked;\n", item.id, item.id));
+                    }
+                    out.push_str(&format!("        {}_changed => {{ root.{}_changed(); }}\n", item.id, item.id));
+                }
+                ItemKind::Header { .. } | ItemKind::Label { .. } => {}
+            }
+        }
+        out.push_str("        menu-cancelled => { root.cancelled(); }\n");
+        out.push_str("        menu-requested(menu) => { root.menu-requested(menu); }\n");
+        out.push_str("        menu-limit-text(text, max_length) => { return root.limit-text(text, max_length); }\n");
+        out.push_str("        menu-sound(sound) => { root.play-sound(sound); }\n");
+        out.push_str("    }\n");
+    }
+    out.push_str("}\n");
+}
+
+
+fn rust_type_name(id: &str) -> String {
+    let mut name = String::new();
+    for part in id.split(|ch: char| !ch.is_ascii_alphanumeric()).filter(|part| !part.is_empty()) {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            name.extend(first.to_uppercase());
+            name.extend(chars);
+        }
+    }
+    if name.is_empty() || name.chars().next().is_some_and(|ch| ch.is_ascii_digit()) {
+        name.insert_str(0, "Ui");
+    }
+    name
+}
+
+fn rust_option_variants(options: &[String]) -> Vec<String> {
+    let mut used = std::collections::HashSet::new();
+    options
+        .iter()
+        .enumerate()
+        .map(|(index, option)| {
+            let base = rust_type_name(option);
+            let mut candidate = base.clone();
+            let mut suffix = 1;
+            while !used.insert(candidate.clone()) {
+                candidate = format!("{base}{suffix}");
+                suffix += 1;
+            }
+            if candidate.is_empty() {
+                format!("Option{index}")
+            } else {
+                candidate
+            }
+        })
+        .collect()
+}
+
+fn rust_field_name(label: &str) -> String {
+    let mut name = String::new();
+    for (index, ch) in label.chars().enumerate() {
+        if ch.is_ascii_alphanumeric() {
+            let lower = ch.to_ascii_lowercase();
+            if index == 0 && lower.is_ascii_digit() {
+                name.push('_');
+            }
+            name.push(lower);
+        } else {
+            name.push('_');
+        }
+    }
+    while name.contains("__") {
+        name = name.replace("__", "_");
+    }
+    let trimmed = name.trim_matches('_').to_string();
+    if trimmed.is_empty() {
+        "option".to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Generate typed Rust model definitions for choice enums and multi structs.
+pub fn generate_rust_model(program: &Program) -> String {
+    let mut out = String::new();
+    out.push_str("// Generated by quick-ui-compiler. Do not edit by hand.\n\n");
+    for menu in &program.menus {
+        for item in &menu.items {
+            match &item.kind {
+                ItemKind::Choice { options, value, .. } => {
+                    let type_name = rust_type_name(&item.id);
+                    let variants = rust_option_variants(options);
+                    out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\n");
+                    out.push_str(&format!("pub enum {type_name} {{\n"));
+                    for variant in &variants {
+                        out.push_str(&format!("    {variant},\n"));
+                    }
+                    out.push_str("}\n");
+                    out.push_str(&format!("impl {type_name} {{\n"));
+                    out.push_str(&format!("    pub const INITIAL: Self = Self::{};\n", variants[*value as usize]));
+                    out.push_str("    pub const fn as_value(self) -> i32 {\n        match self {\n");
+                    for (k, variant) in variants.iter().enumerate() {
+                        out.push_str(&format!("            Self::{variant} => {k},\n"));
+                    }
+                    out.push_str("        }\n    }\n");
+                    out.push_str("    pub fn from_value(value: i32) -> Option<Self> {\n        match value {\n");
+                    for (k, variant) in variants.iter().enumerate() {
+                        out.push_str(&format!("            {k} => Some(Self::{variant}),\n"));
+                    }
+                    out.push_str("            _ => None,\n        }\n    }\n");
+                    out.push_str("    pub const fn label(self) -> &'static str {\n        match self {\n");
+                    for (variant, option) in variants.iter().zip(options.iter()) {
+                        out.push_str(&format!("            Self::{variant} => {},\n", slint_string(option)));
+                    }
+                    out.push_str("        }\n    }\n");
+                    out.push_str("}\n\n");
+                }
+                ItemKind::Multi { options, .. } => {
+                    let type_name = rust_type_name(&item.id);
+                    let fields: Vec<String> = options.iter().map(|option| rust_field_name(option)).collect();
+                    out.push_str("#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\n");
+                    out.push_str(&format!("pub struct {type_name} {{\n"));
+                    for field in &fields {
+                        out.push_str(&format!("    pub {field}: bool,\n"));
+                    }
+                    out.push_str("}\n");
+                    out.push_str(&format!("impl {type_name} {{\n"));
+                    out.push_str(&format!("    pub const OPTION_LABELS: [&'static str; {}] = [", options.len()));
+                    for (index, option) in options.iter().enumerate() {
+                        if index > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(&slint_string(option));
+                    }
+                    out.push_str("];\n");
+                    out.push_str(&format!("    pub const fn from_flags(flags: [bool; {}]) -> Self {{\n        Self {{\n", options.len()));
+                    for (index, field) in fields.iter().enumerate() {
+                        out.push_str(&format!("            {field}: flags[{index}],\n"));
+                    }
+                    out.push_str("        }\n    }\n");
+                    out.push_str(&format!("    pub const fn flags(self) -> [bool; {}] {{\n        [", options.len()));
+                    for (index, field) in fields.iter().enumerate() {
+                        if index > 0 {
+                            out.push_str(", ");
+                        }
+                        out.push_str(&format!("self.{field}"));
+                    }
+                    out.push_str("]\n    }\n");
+                    out.push_str("}\n\n");
+                }
+                _ => {}
+            }
+        }
+    }
+    out.push_str("pub fn install_quick_ui_hooks(ui: &QuickUiWindow) {\n");
+    out.push_str("    ui.on_limit_text(|text, max_length| {\n");
+    out.push_str("        let limit = usize::try_from(max_length).unwrap_or(0);\n");
+    out.push_str("        if limit == 0 { return text; }\n");
+    out.push_str("        text.chars().take(limit).collect::<String>().into()\n");
+    out.push_str("    });\n");
+    out.push_str("}\n");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
+
+    fn temp_dir() -> PathBuf {
+        let id = NEXT_DIR.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("quick-ui-compiler-test-{}-{id}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn parses_line_language_and_includes() {
+        let dir = temp_dir();
+        fs::create_dir_all(dir.join("parts")).unwrap();
+        fs::create_dir_all(dir.join("menus")).unwrap();
+        fs::write(
+            dir.join("menus/about.qui"),
+            "menu about\n  header about_title \"About\"\n  action back \"Back\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("parts/controls.qui"),
+            "toggle invert \"Invert colors\" value=true\nslider volume \"Volume\" min=0 max=10 step=2 value=4\ninput name \"Name\" placeholder=\"Type here\"\nnumber age \"Age\" value=42\ntextarea notes \"Notes\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("main.qui"),
+            "include menus/about.qui\nroot main\nmenu main\n  include parts/controls.qui\n  action quit \"Quit\"\n",
+        )
+        .unwrap();
+
+        let program = compile_file(dir.join("main.qui")).unwrap();
+        assert_eq!(program.root_menu, "main");
+        assert_eq!(program.menus.len(), 2);
+        let main = program.menus.iter().find(|menu| menu.name == "main").unwrap();
+        assert!(program.menus.iter().any(|menu| menu.name == "about"));
+        assert_eq!(main.items.len(), 6);
+        assert_eq!(main.items[0].id, "invert");
+        assert!(matches!(main.items[0].kind, ItemKind::Toggle { checked: true, .. }));
+        assert!(matches!(main.items[1].kind, ItemKind::Slider { minimum: 0.0, maximum: 10.0, step: 2.0, value: 4.0, .. }));
+        assert!(matches!(main.items[3].kind, ItemKind::Number { .. }));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_bad_slider_bounds() {
+        let dir = temp_dir();
+        fs::write(
+            dir.join("bad.qui"),
+            "menu main\n  slider volume \"Volume\" min=10 max=1\n  action volume \"Again\"\n",
+        )
+        .unwrap();
+        let errors = compile_file(dir.join("bad.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("min must be smaller")));
+    }
+
+    #[test]
+    fn validates_submenu_targets() {
+        let dir = temp_dir();
+        fs::write(
+            dir.join("menus.qui"),
+            "root main\nmenu main\n  action open \"Open\" to=sub\nmenu sub\n  title heading \"Sub\"\n",
+        )
+        .unwrap();
+        let program = compile_file(dir.join("menus.qui")).unwrap();
+        let main = program.menus.iter().find(|menu| menu.name == "main").unwrap();
+        assert!(matches!(&main.items[0].kind, ItemKind::Action { submenu: Some(target), .. } if target == "sub"));
+        assert!(matches!(&program.menus[1].items[0].kind, ItemKind::Header { .. }));
+
+        fs::write(dir.join("broken.qui"), "menu main\n  action open \"Open\" to=missing\n").unwrap();
+        let errors = compile_file(dir.join("broken.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("unknown menu `missing`")));
+    }
+
+    #[test]
+    fn parses_choices_multi_and_input_styles() {
+        let dir = temp_dir();
+        fs::write(
+            dir.join("ui.qui"),
+            "menu main\n  input a \"A\"\n  textarea b \"B\" style=bordered\n  input n \"N\" style=none\n  choice c \"C\" options=\"One,Two,Three\" value=2\n  multi m \"M\" options=\"X,Y,Z\" value=\"0,2\"\n",
+        )
+        .unwrap();
+        let program = compile_file(dir.join("ui.qui")).unwrap();
+        let items = &program.menus[0].items;
+        assert!(matches!(&items[0].kind, ItemKind::Input { style: InputStyle::Underlined, .. }));
+        assert!(matches!(&items[1].kind, ItemKind::Input { style: InputStyle::Bordered, multiline: true, .. }));
+        assert!(matches!(&items[2].kind, ItemKind::Input { style: InputStyle::None, .. }));
+        assert!(matches!(&items[3].kind, ItemKind::Choice { value: 2, options, .. } if options.len() == 3));
+        assert!(matches!(&items[4].kind, ItemKind::Multi { mask: 0b101, options, .. } if options.len() == 3));
+
+        let model = generate_rust_model(&program);
+        assert!(model.contains("pub enum C"));
+        assert!(model.contains("pub struct M"));
+        assert!(model.contains("pub x: bool"));
+        assert!(model.contains("pub fn from_value(value: i32) -> Option<Self>"));
+        assert!(model.contains("pub const fn as_value(self) -> i32"));
+        let slint = generate_slint(&program);
+        assert!(slint.contains("function value-text-m() -> string"));
+        assert!(slint.contains("+ \"/3\""));
+
+        fs::write(dir.join("bad.qui"), "menu main\n  input a \"A\" style=round\n  choice c \"C\" options=\"One,Two\" value=5\n  multi m \"M\" options=\"X,Y\" value=\"2\"\n").unwrap();
+        let errors = compile_file(dir.join("bad.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("underlined, bordered, or none")));
+        assert!(errors.iter().any(|e| e.message.contains("choice value")));
+        assert!(errors.iter().any(|e| e.message.contains("multi value")));
+    }
+
+    #[test]
+    fn validates_max_length() {
+        let dir = temp_dir();
+        fs::write(dir.join("ok.qui"), "menu main\n  input a \"A\" value=\"abc\" max-length=5\n").unwrap();
+        let program = compile_file(dir.join("ok.qui")).unwrap();
+        assert!(matches!(&program.menus[0].items[0].kind, ItemKind::Input { max_length: 5, .. }));
+
+        fs::write(dir.join("bad.qui"), "menu main\n  input a \"A\" value=\"abcdef\" max-length=5\n  input b \"B\" max-length=0\n").unwrap();
+        let errors = compile_file(dir.join("bad.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("longer than max-length")));
+        assert!(errors.iter().any(|e| e.message.contains("max-length must be a positive integer")));
+    }
+
+    #[test]
+    fn rejects_invalid_declaration_and_cycle() {
+        let dir = temp_dir();
+        fs::write(dir.join("a.qui"), "include b.qui\nmenu main\n  action quit \"Quit\"\n").unwrap();
+        fs::write(dir.join("b.qui"), "include a.qui\n").unwrap();
+        let errors = compile_file(dir.join("a.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("cycle")));
+    }
+}

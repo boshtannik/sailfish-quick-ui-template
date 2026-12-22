@@ -1,0 +1,6 @@
+# Reusable item fragment included inside a menu.
+toggle invert "Invert colors" value=false
+slider volume "Volume" min=0 max=100 step=5 value=50
+input name "Name" placeholder="Type your name" max-length=24
+textarea notes "Notes" placeholder="Type a note" max-length=180
+number age "Age" value=42 max-length=3

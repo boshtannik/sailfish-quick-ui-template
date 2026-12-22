@@ -1,0 +1,229 @@
+# Quick UI — log
+
+## 2026-12-22 — project setup and decisions
+
+- Project location: `/home/jack/w/quick_ui`, separate from
+  `/home/jack/w/slint-sailfish`.
+- Reused the existing standalone Slint backend architecture:
+  SDL2 host + OpenGL/GLES + FemtoVG GPU renderer + Maliit D-Bus bridge.
+  Path dependencies point at `../slint-sailfish/slint`.
+- Decided to keep Slint as the drawing engine, but use **no `std-widgets`** and
+  no image assets. The new UI library is `ui/lib/quick_ui.slint`, built only
+  from Slint primitives (`Rectangle`, `Text`, `TextInput`, `TouchArea`,
+  `Flickable`).
+- Interaction model is swipe-only, implemented as a full-screen `TouchArea`
+  overlay that classifies a completed drag by dominant axis:
+  up/down selects previous/next, right activates/increases, left
+  cancels/decreases. Threshold starts at 24 logical px.
+- Default palette is monochrome black/white with configurable theme colors.
+  Selected rows invert; text/number inputs intentionally stay non-inverted
+  (left marker + border indicates selection).
+- Sound files are generated procedurally by `tools/generate_sounds.py` into
+  `assets/sounds/*.wav`: `select.wav` (660 Hz, 45 ms), `good_action.wav`
+  (880 Hz, 70 ms), `bad_action.wav` (587 Hz, 70 ms), `error.wav`
+  (2 × 392 Hz, 70 ms, 60 ms gap), all stereo 16-bit 44.1 kHz with short
+  attack/release envelopes to avoid clicks.
+  The backend embeds the WAVs with `include_bytes!` and plays them through
+  SDL audio (`SDL_OpenAudioDevice` + `SDL_QueueAudio`).
+- Declarative files use `.qui`, line-based, no curly braces. Top-level
+  `include`, `root`, `menu`; indented item lines; indented `include` includes a
+  reusable fragment. Example files created under `ui/screens/main.qui`,
+  `ui/screens/parts/controls.qui`, and `ui/menus/about.qui`.
+- Build pipeline: `build.rs` calls `quick-ui-compiler::compile_file`, validates
+  the declarations, writes generated Slint into `OUT_DIR`, then
+  `slint_build::compile_with_config` generates Rust bindings included via
+  `slint::include_modules!()`.
+- Open items for later user testing: exact slider/value gesture behavior,
+  text-input editing gestures, sound pitches/durations, and whether selection
+  should include labels.
+
+## 2026-12-22 — first working slice
+
+- Implemented `quick-ui-compiler` (`crates/quick-ui-compiler`): line parser,
+  validation diagnostics with file/line, top-level and in-menu fragment
+  includes, cycle detection, unique ids, slider/number validation, and Slint
+  code generation. Unit tests cover include/reuse parsing, invalid slider
+  bounds, duplicate ids, and include cycles (3 tests pass).
+- Implemented `ui/lib/quick_ui.slint`: `QuickUiHeader`, `QuickUiLabel`,
+  `QuickUiAction`, `QuickUiToggle`, `QuickUiSlider`, and `QuickUiInput`
+  (single-line, multi-line, numeric via `TextInput`). No `std-widgets`, no
+  images. Selected rows invert except text/number inputs.
+- Generated `QuickUiWindow` exposes theme colors, `active-menu`, per-item typed
+  properties/callbacks, `cancelled()`, and `play_sound(kind)`.
+- Added sample declarations:
+  - `ui/screens/main.qui` includes `ui/menus/about.qui` and fragment
+    `ui/screens/parts/controls.qui`.
+  - Demonstrates multi-menu switching (`About` → `Back`), invert theme toggle,
+    slider, single-line input, multi-line textarea, and number input.
+- Added procedural WAV generator `tools/generate_sounds.py` and generated
+  `assets/sounds/{select,good_action,bad_action,error}.wav` (stereo 16-bit
+  44.1 kHz). Backend embeds them and plays through SDL audio; added backend
+  audio parse unit test (total 12 backend tests).
+- Connected `src/main.rs` callbacks: sound playback, theme inversion, menu
+  switching, Quit.
+- Verified with an offscreen probe before removing it:
+  - swipe down selected next row and emitted `select`;
+  - swipe right on slider changed 50 → 55 with `good`;
+  - swipe left changed 55 → 50 with `bad`;
+  - swipe right on toggle flipped it; swipe left emitted `cancelled` + `bad`;
+  - rendered 480×800 black/white menu snapshot looked correct.
+- `./do check` passes (12 backend tests + 3 compiler tests + workspace check)
+  and `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm` without
+  warnings. Not yet deployed to a device.
+
+## 2026-12-22 — feedback pass: typed enums, submenus, keyboard, fixes
+
+- Replaced raw sound action strings with enums:
+  - generated Slint enum `QuickUiSound { select, good, bad, error }` and
+    typed `play-sound(sound: QuickUiSound)` callback;
+  - backend `Sound { Select, GoodAction, BadAction, Error }` enum; `play_sound`
+    now takes `Sound`.
+- Added named `QuickUiMetrics` constants in the UI library and named default
+  constants in the compiler; removed magic numbers from the touched code.
+- Menu title sections now support `title <id> "text"` (alias of header) and are
+  right-aligned; normal items stay left-aligned.
+- Added submenu support in `.qui` (`action <id> "label" to=<target>`), validated
+  at compile time (`unknown menu` errors). Action rows with a target draw a dot
+  at the right end.
+- Added `can-go-back` root property and upper-left back dot; `menu-requested`
+  callback with a Rust navigation stack in `src/main.rs`; cancel/left swipe on a
+  submenu pops back to the previous menu.
+- Added PC keyboard navigation: `FocusScope` handles Up/Down (select), Right
+  (activate), Left (cancel); tested offscreen with `WindowEvent::KeyPressed`.
+- Hold+drag selection: swipe layer now tracks drag steps of `swipe-step` and
+  calls `select-by(delta)` so one continuous drag can move several items;
+  verified 5 steps in one move event.
+- Slider progress fill fixed: separate dim track and full-opacity fill
+  rectangles; verified 70% and 80% bars render visibly in the snapshot.
+- Text/number inputs: `focus-input()` now sets selection offsets at end of text
+  (clamped by Slint) so cursor starts at the end; numeric input sends
+  `QT_IMH_DIGITS_ONLY` and disables prediction/autocapitalization in Maliit
+  hints so Sailfish should open the number keyboard.
+- Added `ui/menus/playground.qui` with Playground and nested Advanced submenus,
+  included above About in `ui/screens/main.qui`, with toggles, sliders, text,
+  textarea, number inputs, and nested submenu action.
+- Created `TODO.md` with all requests and remaining architecture work; the
+  biggest pending item is removing Slint entirely and building our own clean
+  framework (no Slint, no third-party UI dependencies). Current docs state this
+  honestly; they must be rewritten after the migration.
+
+Verification after this pass: offscreen probe verified keyboard arrows,
+hold-drag selection, submenu request, slider fill, back dot, and title
+alignment. `./do check` passes (12 backend tests + 4 compiler tests +
+workspace check), and warning-free aarch64 `./do rpm build` produces
+`quick-ui-0.1.0-1.aarch64.rpm`. Phone verification of numeric keyboard hints,
+cursor-at-end, dots/navigation, and audio is still pending.
+
+## 2026-12-22 — submenu polish, slider edit mode, choices, sound config
+
+- Removed/kept no "Back" action buttons; submenus are exited with bad/left
+  swipe via the navigation stack.
+- Hold+drag navigation now supports reversing direction without lifting the
+  finger: signed drag steps are compared against the last step count, so
+  dragging back up navigates back the same number of items.
+- Slider edit mode: good/right opens the slider (back dot shown); hold+drag
+  up/down or keyboard Up/Down changes the value by `step`; bad/left exits edit
+  mode without changing menu selection.
+- Input/textarea style: `style=underlined` (default) draws only a bottom line;
+  `style=bordered` keeps the box border. Sample uses underlined for name/bio
+  and bordered for notes/token.
+- Sound configuration: added `SoundConfig { enabled, volume }` to
+  `RuntimeOptions` passed at initialization; runtime `set_sound_enabled` and
+  `set_sound_volume`; Playground sound toggle and volume slider are wired to
+  those APIs.
+- Added `choice` and `multi` components in `.qui`:
+  - `choice` opens a chooser overlay with single selection, dot marking the
+    current option, right confirms, left cancels;
+  - `multi` opens a chooser of toggles, right toggles the highlighted option,
+    left closes; validates options/values at compile time.
+- Updated Playground with Difficulty (choice), Features (multi), sound controls,
+  and Advanced submenu; added input-style and chooser compiler tests.
+- Verified offscreen: slider edit 50→40 via up-drag then reverse down-drag back
+  to 50 without lifting; right/left/menu actions; choice selection value 2;
+  multi option toggled; underline/bordered rendering and playground snapshot.
+- `./do check` passes (13 backend tests + 5 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`. Phone
+  verification still pending for these latest changes.
+
+## 2026-12-22 — typed choice/multi model, slider overlay, vibration, style none
+
+- Choice/multi now generate a typed Rust model file (`OUT_DIR/quick_ui_model.rs`,
+  included by `src/main.rs`): enums with `from_value`/`as_value`/`label`/`INITIAL`
+  for choice, bool-field structs with `from_flags`/`flags`/`OPTION_LABELS` for
+  multi. `src/main.rs` uses these types for callbacks and app state.
+- Choice/multi rows display their current selected value text on the right side
+  before the submenu dot. Multi values join selected option labels with commas.
+- Slider edit mode now renders an overlay with only the active slider (leaving
+  the back dot above it); swipe/keyboard Up increases, Down decreases; bad/left
+  exits. Returning from submenus preserves per-menu selected positions via
+  `menu-selected-<menu>` root properties.
+- Added `style=none` for inputs/textarea; default remains `underlined` for both
+  single- and multi-line; sample about/controls show underlined, bordered, and
+  none.
+- Added vibration framework support:
+  - `VibrationStrength { Weak, Normal, Strong }`,
+    `VibrationConfig { enabled, strength }` in `RuntimeOptions`;
+  - Sailfish ngfd D-Bus feedback (`feedback_press_weak` / `feedback_press` /
+    `feedback_press_strong`) with runtime `set_vibration_enabled`,
+    `set_vibration_strength`, `vibrate()`;
+  - `vibrate()` fires alongside sound events when enabled.
+- Playground Features multi = "Sound effects,Vibration,Turbo mode", wired to
+  real sound/vibration toggles; Vibro strength choice mapped to backend config;
+  Difficulty choice updates typed Rust state.
+- Offscreen probe verified: slider up/down direction and reverse-drag, slider
+  edit overlay isolation, selected-row persistence across menu switches, and
+  typed `Difficulty::from_value` callback.
+- `./do check` passes (13 backend tests + 5 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`. Vibration
+  and phone-specific behavior still need device verification.
+
+## 2026-12-22 — multi summary text
+
+- Multi rows now display `<selected>/<total>` (for example `2/3`) on the right
+  side just before the submenu dot, replacing the joined option labels. The
+  chooser overlay still shows each option toggle. `./do check` passes (13
+  backend + 5 compiler tests) and warning-free aarch64 RPM build passes.
+
+## 2026-12-22 — D-Bus vibration fix, max-length, numeric keyboard, default style
+
+- Found why vibration did not appear: ngfd listens on the **system bus** as
+  `com.nokia.NonGraphicFeedback1.Backend` with interface
+  `com.nokia.NonGraphicFeedback1` (method `Play(s event, a(sv) properties) -> u`).
+  Verified directly via `gdbus call --system ...` for
+  `feedback_press_weak`, `feedback_press`, `feedback_press_strong` (event ids
+  1089/1090/1091 returned). Backend `feedback.rs` now uses the system bus,
+  correct destination/interface, and `Vec<(String, Value)>` properties.
+- Added input/textarea/number `max-length=<positive int>` (default 128):
+  compiler validates positive values and initial text length; generated
+  `limit-text` root callback + `install_quick_ui_hooks(&ui)` in
+  `quick_ui_model.rs` truncates by Unicode chars on edit. Sample fields set
+  limits (name 24, notes 180, age 3, etc.). Verified typing 40 chars into
+  name yields 24.
+- Numeric keyboard: backend now sends both Qt hints
+  `ImhDigitsOnly | ImhPreferNumbers` and Maliit `contentType = 1`
+  (`NumberContentType`), with prediction/autocapitalization disabled.
+- Main menu notes (multiline) now uses default underlined style (removed sample
+  `style=bordered`); bordered remains available via style param (Callsign in
+  Advanced) and none via Token.
+- `./do check` passes (13 backend tests + 6 compiler tests) and warning-free
+  aarch64 `./do rpm build` produces `quick-ui-0.1.0-1.aarch64.rpm`.
+
+## 2026-12-22 — phone vibration confirmed
+
+- Sent weak/normal/strong test pulses via the ngfd system bus using
+  `feedback_press` with `haptic.effect` overrides:
+  - Weak: `touch_weak` (10 ms)
+  - Normal: `short` (33 ms)
+  - Strong: `strong` (66 ms)
+- User confirmed all pulses are felt and the named strength levels can be
+  relied on. (Earlier 10/20/30 ms events were too similar to distinguish.)
+
+## 2026-12-22 — multi summary fix and playground cleanup
+
+- Fixed multi value text: the count expression now sums both booleans in
+  parentheses before string conversion, so it shows `2/2` instead of
+  `110/2`.
+- Removed placeholder Playground items without real behavior: `Difficulty`
+  choice and `Turbo mode` (both the multi option and separate toggle).
+  Playground Features multi is now `Sound effects,Vibration` (both wired to
+  backend config), plus Vibro strength, volume, inputs, and Advanced submenu.
