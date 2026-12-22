@@ -7,25 +7,6 @@ GTA V-like look, a line-based declarative UI language with no curly braces,
 compile-time validated UI definitions, generated typed Rust bindings, procedural
 sounds, and Sailfish vibration support.
 
-## Why Quick UI?
-
-- **One-finger control** — swipe up/down to select, right to open/activate,
-  left to go back/cancel. Hold and drag, or reverse direction without lifting,
-  to jump through several items quickly.
-- **Simple UI language** — write menus in `.qui` files using plain lines;
-  split reusable menus and fragments into standalone files with `include`.
-- **Compiler-checked** — the build-time compiler validates declarations and
-  generates typed Rust enums/structs, so invalid UI structure or logic fails at
-  compile time.
-- **Own components** — monochrome menu rows, right-aligned titles, inverted
-  selection, sliders, toggles, single/multi choice pickers, and single-line,
-  multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
-  and `max-length` limits.
-- **Built-in feedback** — generated WAV sounds (select / good action / bad action
-  / error) and configurable Sailfish vibration with weak/normal/strong strength.
-- **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the
-  aarch64 RPM builds with the normal Rust toolchain plus `rpmbuild`.
-
 ## Plug and go
 
 A `.qui` screen looks like this:
@@ -52,6 +33,25 @@ callbacks in `src/main.rs`. Theme colors are exposed as `theme-background`,
 
 `./do rpm deploy` copies the RPM to the phone and installs it explicitly with
 `devel-su`. No questions are asked when `--sshlogin` and `--sshpass` are given.
+
+## Why Quick UI?
+
+- **One-finger control** — swipe up/down to select, right to open/activate,
+  left to go back/cancel. Hold and drag, or reverse direction without lifting,
+  to jump through several items quickly.
+- **Simple UI language** — write menus in `.qui` files using plain lines;
+  split reusable menus and fragments into standalone files with `include`.
+- **Compiler-checked** — the build-time compiler validates declarations and
+  generates typed Rust enums/structs, so invalid UI structure or logic fails at
+  compile time.
+- **Own components** — monochrome menu rows, right-aligned titles, inverted
+  selection, sliders, toggles, single/multi choice pickers, and single-line,
+  multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
+  and `max-length` limits.
+- **Built-in feedback** — generated WAV sounds (select / good action / bad action
+  / error) and configurable Sailfish vibration with weak/normal/strong strength.
+- **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the
+  aarch64 RPM builds with the normal Rust toolchain plus `rpmbuild`.
 
 ## Requirements
 
