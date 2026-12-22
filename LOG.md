@@ -239,3 +239,15 @@ cursor-at-end, dots/navigation, and audio is still pending.
   to install all four icon sizes under `/usr/share/icons/hicolor/` (using
   `install -D` to create target directories). Verified the built RPM contains
   all four icon paths.
+
+## 2026-12-22 — Qui example v0.2.0 release prep
+
+- Renamed the sample application display name to "Qui example" (`template.toml`,
+  desktop file, window title, xtask fallback) and bumped the app/RPM version to
+  `0.2.0`.
+- Embedded the app icon in the binary (BMP via `include_bytes!`) and set it as
+  the SDL window icon; RPM continues to install all four Sailfish hicolor PNGs.
+- Expanded README with "Who is it for?", complete `.qui` language reference,
+  plug-and-go commands, theme/sound/vibration notes and updated layout.
+- Built `quick-ui-0.2.0-1.aarch64.rpm` + SRPM; `./do check` passes (13 backend +
+  6 compiler tests). Preparing GitHub release v0.2.0 and removing v0.1.0.

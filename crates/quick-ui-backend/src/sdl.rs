@@ -258,7 +258,13 @@ extern "C" {
     fn SDL_SetClipboardText(text: *const c_char) -> c_int;
     fn SDL_GetClipboardText() -> *mut c_char;
     fn SDL_free(memory: *mut c_void);
+    fn SDL_RWFromConstMem(mem: *const c_void, size: c_int) -> *mut c_void;
+    fn SDL_LoadBMP_RW(src: *mut c_void, freesrc: c_int) -> *mut c_void;
+    fn SDL_SetWindowIcon(window: *mut SdlWindow, icon: *mut c_void);
+    fn SDL_FreeSurface(surface: *mut c_void);
 }
+
+const WINDOW_ICON_BMP: &[u8] = include_bytes!("../../../assets/icons/quick-ui.bmp");
 
 fn sdl_error(prefix: &str) -> String {
     unsafe {
@@ -458,6 +464,18 @@ impl SdlHost {
                 let error = sdl_error("SDL_CreateWindow failed");
                 SDL_Quit();
                 return Err(error);
+            }
+
+            let icon_rw = SDL_RWFromConstMem(
+                WINDOW_ICON_BMP.as_ptr().cast(),
+                WINDOW_ICON_BMP.len() as c_int,
+            );
+            if !icon_rw.is_null() {
+                let icon = SDL_LoadBMP_RW(icon_rw, 1);
+                if !icon.is_null() {
+                    SDL_SetWindowIcon(window, icon);
+                    SDL_FreeSurface(icon);
+                }
             }
 
             let context = SDL_GL_CreateContext(window);

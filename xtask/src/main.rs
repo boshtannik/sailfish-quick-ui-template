@@ -31,7 +31,7 @@ impl Manifest {
         };
         Ok(Self {
             id: get("app", "id", "quick-ui"),
-            name: get("app", "name", "Quick UI"),
+            name: get("app", "name", "Qui example"),
             summary: get(
                 "app",
                 "summary",

@@ -2,9 +2,9 @@
 
 [app]
 id = "quick-ui"
-name = "Quick UI"
+name = "Qui example"
 summary = "Swipe-only monochrome declarative menu template for Sailfish OS"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 
 [build]

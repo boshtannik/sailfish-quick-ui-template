@@ -16,7 +16,7 @@ use i_slint_core::platform::PlatformError;
 use sdl::SdlHost;
 use window::SdlPlatform;
 
-const WINDOW_TITLE: &str = "Quick UI";
+const WINDOW_TITLE: &str = "Qui example";
 
 const DESKTOP_WINDOW_WIDTH: u32 = 480;
 const DESKTOP_WINDOW_HEIGHT: u32 = 800;

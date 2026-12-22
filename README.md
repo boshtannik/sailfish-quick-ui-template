@@ -1,28 +1,21 @@
 # Quick UI
 
-A tiny swipe-first UI framework and template for Sailfish OS and PC.
+A tiny swipe-first UI framework and template for Sailfish OS and PC, shipped
+with a sample app called **Qui example**.
 
 Quick UI is built for fast, one-finger, menu-style interfaces: a monochrome
 GTA V-like look, a line-based declarative UI language with no curly braces,
 compile-time validated UI definitions, generated typed Rust bindings, procedural
 sounds, and Sailfish vibration support.
 
+## Who is it for?
+
+Quick UI is for quick application development and prototyping: small tools,
+settings panels, launchers, control menus and utilities that should be usable
+with **one thumb only** — swiping up/down to move, right to open/accept, and
+left to go back/cancel.
+
 ## Plug and go
-
-A `.qui` screen looks like this:
-
-```text
-menu main
-  title title "My Menu"
-  toggle sound "Sound" value=true
-  slider volume "Volume" min=0 max=100 step=10 value=80
-  action quit "Quit"
-```
-
-Edit `ui/screens/main.qui`, include extra menus/fragments, then wire typed
-callbacks in `src/main.rs`. Theme colors are exposed as `theme-background`,
-`theme-foreground`, `theme-selected-background`, and
-`theme-selected-foreground`.
 
 ```sh
 git clone https://github.com/boshtannik/sailfish-quick-ui-template.git
@@ -37,6 +30,52 @@ cd sailfish-quick-ui-template
 No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when
 `--sshlogin` and `--sshpass` are given.
+
+### Using the `.qui` language
+
+Screens are declared in `.qui` files using plain lines, no curly braces:
+
+```text
+# ui/screens/main.qui
+include ../menus/about.qui
+
+root main
+
+menu main
+  title title "My Menu"
+  label hint "Swipe up/down to select · right to activate · left to go back"
+  toggle sound "Sound effects" value=true
+  slider volume "Sound volume" min=0 max=100 step=10 value=80
+  input name "Name" placeholder="Your name" max-length=24
+  action settings "Settings" to=settings
+  action quit "Quit"
+```
+
+- `include path` at top level merges another menu file; indented `include`
+  inside a menu pulls in a reusable item fragment.
+- `menu <name>` starts a menu; `root <name>` picks the starting menu.
+- `title` and `label` are non-selectable text (`title` is right-aligned).
+- `action <id> "label" [to=<menu>]` runs an action or opens a submenu (submenu
+  rows get a dot and support back-swipe navigation).
+- `toggle <id> "label" value=true|false` is a boolean switch.
+- `slider <id> "label" min=... max=... step=... value=...` opens a focused
+  slider on good swipe; hold/drag up/down changes the value.
+- `input`, `textarea`, `number` are text inputs with `placeholder`, `value`,
+  `style=underlined|bordered|none` (default `underlined`) and
+  `max-length=<positive int>`.
+- `choice <id> "label" options="A,B,C" value=0` is a single-choice picker;
+  `multi <id> "label" options="A,B" value="0"` is a multi-choice picker
+  showing `selected/total` before the dot.
+- `choice` generates a Rust enum, `multi` generates a Rust struct of booleans,
+  and each item gets typed callbacks/properties to wire in `src/main.rs`
+  (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
+- Theme colors are exposed as `theme-background`, `theme-foreground`,
+  `theme-selected-background`, and `theme-selected-foreground`.
+- Sounds and vibration are configured at initialization through
+  `RuntimeOptions` (`SoundConfig`, `VibrationConfig`).
+
+Edit `ui/screens/main.qui`, add reusable menus under `ui/menus/` or fragments
+under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
 
 ## Why Quick UI?
 
@@ -72,7 +111,7 @@ installs it explicitly with `devel-su`; no questions are asked when
 - `ui/menus/` — reusable standalone menus (`about.qui`, `playground.qui`).
 - `ui/screens/parts/` — reusable item fragments.
 - `ui/lib/quick_ui.slint` — monochrome component library.
-- `assets/icons/` — Sailfish launcher icon (SVG source + 86/108/128/172 PNGs).
+- `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
 - `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator.
 - `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
   vibration.
