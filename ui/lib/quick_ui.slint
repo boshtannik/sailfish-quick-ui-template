@@ -23,6 +23,8 @@ export global QuickUiMetrics {
     in property <length> pill-radius: 3px;
     in property <length> dot-size: 8px;
     in property <length> dot-radius: 4px;
+    in property <length> color-dot-size: 14px;
+    in property <length> color-dot-radius: 7px;
     in property <length> back-dot-inset: 16px;
     in property <length> slider-track-height: 6px;
     in property <length> input-indicator-width: 4px;
@@ -87,6 +89,8 @@ export component QuickUiAction inherits Rectangle {
     in property <string> label;
     in property <string> value-text;
     in property <bool> has-submenu;
+    in property <bool> has-swatch;
+    in property <brush> swatch-color: transparent;
     in property <bool> selected;
     in property <color> background-color;
     in property <color> foreground-color;
@@ -124,7 +128,16 @@ export component QuickUiAction inherits Rectangle {
             overflow: elide;
         }
 
-        if root.has-submenu : Rectangle {
+        if root.has-swatch : Rectangle {
+            width: QuickUiMetrics.color-dot-size;
+            height: QuickUiMetrics.color-dot-size;
+            border-radius: QuickUiMetrics.color-dot-radius;
+            border-width: QuickUiMetrics.border-width;
+            border-color: root.ink;
+            background: root.swatch-color;
+        }
+
+        if !root.has-swatch && root.has-submenu : Rectangle {
             width: QuickUiMetrics.dot-size;
             height: QuickUiMetrics.dot-size;
             border-radius: QuickUiMetrics.dot-radius;

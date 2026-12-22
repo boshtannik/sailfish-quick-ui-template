@@ -1116,14 +1116,6 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                 ));
                 out.push_str("    }\n\n");
             }
-            ItemKind::Color { .. } => {
-                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
-                out.push_str(&format!(
-                    "        return \"\" + root.{}_red + \",\" + root.{}_green + \",\" + root.{}_blue;\n",
-                    item.id, item.id, item.id
-                ));
-                out.push_str("    }\n\n");
-            }
             _ => {}
         }
     }
@@ -1450,12 +1442,19 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                     slint_string(unit)
                 ));
             }
-            ItemKind::Choice { label, .. } | ItemKind::Multi { label, .. } | ItemKind::Time { label, .. } | ItemKind::Date { label, .. } | ItemKind::Color { label, .. } => {
+            ItemKind::Choice { label, .. } | ItemKind::Multi { label, .. } | ItemKind::Time { label, .. } | ItemKind::Date { label, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
                     "            {rid} := QuickUiAction {{ label: {}; value-text: root.value-text-{}(); has-submenu: true; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
                     slint_string(label),
                     item.id
+                ));
+            }
+            ItemKind::Color { label, .. } => {
+                let sel = format!("root.selected == {}", ordinal.unwrap());
+                out.push_str(&format!(
+                    "            {rid} := QuickUiAction {{ label: {}; value-text: \"\"; has-submenu: true; has-swatch: true; swatch-color: rgb(root.{id}_red, root.{id}_green, root.{id}_blue); selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label), id = item.id
                 ));
             }
         }
