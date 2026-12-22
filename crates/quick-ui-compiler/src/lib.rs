@@ -24,6 +24,10 @@ const DEFAULT_SLIDER_MAX: f64 = 100.0;
 const DEFAULT_SLIDER_STEP: f64 = 1.0;
 const DEFAULT_NUMBER_VALUE: &str = "0";
 const DEFAULT_INPUT_MAX_LENGTH: i32 = 128;
+const DEFAULT_DATE_VALUE: &str = "2000-01-01";
+const DEFAULT_COLOR_VALUE: &str = "#000000";
+const MIN_YEAR: i32 = 1900;
+const MAX_YEAR: i32 = 2100;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Diagnostic {
@@ -71,6 +75,10 @@ pub enum ItemKind {
     Number { label: String, value: String, max_length: i32, style: InputStyle, invert_on_selected: bool },
     Choice { label: String, options: Vec<String>, value: i32 },
     Multi { label: String, options: Vec<String>, mask: i32 },
+    Progress { label: String, minimum: f64, maximum: f64, value: f64, unit: String },
+    Time { label: String, hour: i32, minute: i32 },
+    Date { label: String, year: i32, month: i32, day: i32 },
+    Color { label: String, red: i32, green: i32, blue: i32 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,7 +109,7 @@ impl InputStyle {
 
 impl ItemKind {
     pub fn is_selectable(&self) -> bool {
-        !matches!(self, ItemKind::Header { .. } | ItemKind::Label { .. })
+        !matches!(self, ItemKind::Header { .. } | ItemKind::Label { .. } | ItemKind::Progress { .. })
     }
 }
 
@@ -371,6 +379,10 @@ impl Compiler {
             "input" | "textarea" => &["placeholder", "value", "style", "max-length", "invert-on-selected"],
             "number" => &["value", "max-length", "style", "invert-on-selected"],
             "choice" | "multi" => &["options", "value"],
+            "progress" => &["min", "max", "value", "unit"],
+            "time" => &["value"],
+            "date" => &["value"],
+            "color" => &["value"],
             _ => &[],
         };
         for key in props.keys() {
@@ -561,6 +573,68 @@ impl Compiler {
                     ItemKind::Multi { label: text.clone(), options, mask }
                 }
             }
+            "progress" => {
+                let parse_f64 = |key: &str, default: f64| -> Option<f64> {
+                    match props.get(key) {
+                        None => Some(default),
+                        Some(raw) => match raw.parse::<f64>() {
+                            Ok(value) if value.is_finite() => Some(value),
+                            _ => None,
+                        },
+                    }
+                };
+                let Some(minimum) = parse_f64("min", DEFAULT_SLIDER_MIN) else {
+                    self.error(path, line, "progress `min` must be a finite number");
+                    return None;
+                };
+                let Some(maximum) = parse_f64("max", DEFAULT_SLIDER_MAX) else {
+                    self.error(path, line, "progress `max` must be a finite number");
+                    return None;
+                };
+                let Some(value) = parse_f64("value", minimum) else {
+                    self.error(path, line, "progress `value` must be a finite number");
+                    return None;
+                };
+                if minimum >= maximum {
+                    self.error(path, line, "progress min must be smaller than max");
+                    return None;
+                }
+                if value < minimum || value > maximum {
+                    self.error(path, line, "progress value must be between min and max");
+                    return None;
+                }
+                ItemKind::Progress {
+                    label: text.clone(),
+                    minimum,
+                    maximum,
+                    value,
+                    unit: props.get("unit").cloned().unwrap_or_default(),
+                }
+            }
+            "time" => {
+                let raw = props.get("value").map(String::as_str).unwrap_or("00:00");
+                let Some((hour, minute)) = parse_time_value(raw) else {
+                    self.error(path, line, "time value must be HH:MM (00:00..23:59)");
+                    return None;
+                };
+                ItemKind::Time { label: text.clone(), hour, minute }
+            }
+            "date" => {
+                let raw = props.get("value").map(String::as_str).unwrap_or(DEFAULT_DATE_VALUE);
+                let Some((year, month, day)) = parse_date_value(raw) else {
+                    self.error(path, line, "date value must be YYYY-MM-DD (1900..2100)");
+                    return None;
+                };
+                ItemKind::Date { label: text.clone(), year, month, day }
+            }
+            "color" => {
+                let raw = props.get("value").map(String::as_str).unwrap_or(DEFAULT_COLOR_VALUE);
+                let Some((red, green, blue)) = parse_color_value(raw) else {
+                    self.error(path, line, "color value must be #RRGGBB");
+                    return None;
+                };
+                ItemKind::Color { label: text.clone(), red, green, blue }
+            }
             _ => {
                 self.error(path, line, format!("unknown item type `{command}`"));
                 return None;
@@ -611,6 +685,54 @@ fn token_display(token: &Tok) -> String {
         Tok::Word(word) | Tok::Str(word) => format!("`{word}`"),
         Tok::Eq => "`=`".to_string(),
     }
+}
+
+fn parse_time_value(raw: &str) -> Option<(i32, i32)> {
+    let (hour, minute) = raw.split_once(':')?;
+    let hour = hour.parse::<i32>().ok()?;
+    let minute = minute.parse::<i32>().ok()?;
+    ((0..24).contains(&hour) && (0..60).contains(&minute)).then_some((hour, minute))
+}
+
+fn is_leap_year(year: i32) -> bool {
+    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn days_in_month(year: i32, month: i32) -> i32 {
+    match month {
+        2 if is_leap_year(year) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+fn parse_date_value(raw: &str) -> Option<(i32, i32, i32)> {
+    let parts: Vec<&str> = raw.split('-').collect();
+    if parts.len() != 3 {
+        return None;
+    }
+    let year = parts[0].parse::<i32>().ok()?;
+    let month = parts[1].parse::<i32>().ok()?;
+    let day = parts[2].parse::<i32>().ok()?;
+    if !(MIN_YEAR..=MAX_YEAR).contains(&year) || !(1..=12).contains(&month) {
+        return None;
+    }
+    if !(1..=days_in_month(year, month)).contains(&day) {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+fn parse_color_value(raw: &str) -> Option<(i32, i32, i32)> {
+    let hex = raw.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    let red = u8::from_str_radix(&hex[0..2], 16).ok()? as i32;
+    let green = u8::from_str_radix(&hex[2..4], 16).ok()? as i32;
+    let blue = u8::from_str_radix(&hex[4..6], 16).ok()? as i32;
+    Some((red, green, blue))
 }
 
 fn parse_max_length(value: Option<&String>) -> Option<i32> {
@@ -805,7 +927,7 @@ fn row_id(index: usize, id: &str) -> String {
 pub fn generate_slint(program: &Program) -> String {
     let mut out = String::new();
     out.push_str("// Generated by quick-ui-compiler. Do not edit by hand.\n\n");
-    out.push_str("import { QuickUiAction, QuickUiHeader, QuickUiInput, QuickUiLabel, QuickUiMetrics, QuickUiSlider, QuickUiToggle } from \"@quick-ui\";\n\n");
+    out.push_str("import { QuickUiAction, QuickUiColorPicker, QuickUiDatePicker, QuickUiHeader, QuickUiInput, QuickUiLabel, QuickUiMetrics, QuickUiProgress, QuickUiSlider, QuickUiTimePicker, QuickUiToggle } from \"@quick-ui\";\n\n");
     out.push_str("export enum QuickUiSound {\n    select,\n    good,\n    bad,\n    error,\n}\n\n");
 
     for menu in &program.menus {
@@ -866,6 +988,26 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                 }
                 out.push_str(&format!("    callback {}_changed();\n", item.id));
             }
+            ItemKind::Progress { value, .. } => {
+                out.push_str(&format!("    in-out property <float> {}_value: {};\n", item.id, slint_float(*value)));
+            }
+            ItemKind::Time { hour, minute, .. } => {
+                out.push_str(&format!("    in-out property <int> {}_hour: {hour};\n", item.id));
+                out.push_str(&format!("    in-out property <int> {}_minute: {minute};\n", item.id));
+                out.push_str(&format!("    callback {}_changed(int, int);\n", item.id));
+            }
+            ItemKind::Date { year, month, day, .. } => {
+                out.push_str(&format!("    in-out property <int> {}_year: {year};\n", item.id));
+                out.push_str(&format!("    in-out property <int> {}_month: {month};\n", item.id));
+                out.push_str(&format!("    in-out property <int> {}_day: {day};\n", item.id));
+                out.push_str(&format!("    callback {}_changed(int, int, int);\n", item.id));
+            }
+            ItemKind::Color { red, green, blue, .. } => {
+                out.push_str(&format!("    in-out property <int> {}_red: {red};\n", item.id));
+                out.push_str(&format!("    in-out property <int> {}_green: {green};\n", item.id));
+                out.push_str(&format!("    in-out property <int> {}_blue: {blue};\n", item.id));
+                out.push_str(&format!("    callback {}_changed(int, int, int);\n", item.id));
+            }
             ItemKind::Header { .. } | ItemKind::Label { .. } => {}
         }
     }
@@ -876,9 +1018,16 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("    property <bool> editing: false;\n");
     out.push_str("    property <bool> slider-editing: false;\n");
     for item in &menu.items {
-        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
-            out.push_str(&format!("    property <bool> chooser-open-{}: false;\n", item.id));
-            out.push_str(&format!("    property <int> chooser-highlight-{}: 0;\n", item.id));
+        match item.kind {
+            ItemKind::Choice { .. } | ItemKind::Multi { .. } => {
+                out.push_str(&format!("    property <bool> chooser-open-{}: false;\n", item.id));
+                out.push_str(&format!("    property <int> chooser-highlight-{}: 0;\n", item.id));
+            }
+            ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. } => {
+                out.push_str(&format!("    property <bool> chooser-open-{}: false;\n", item.id));
+                out.push_str(&format!("    property <int> chooser-field-{}: 0;\n", item.id));
+            }
+            _ => {}
         }
     }
     out.push_str("    in-out property <int> selected: 0;\n");
@@ -913,7 +1062,15 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     }
     out.push_str("    }\n\n");
 
-    // Current selected value text for choice/multi rows.
+    out.push_str("    function pad2(value: int) -> string {\n        return value < 10 ? \"0\" + value : \"\" + value;\n    }\n\n");
+    out.push_str("    function days-in-month(year: int, month: int) -> int {\n");
+    out.push_str("        if (month == 2) {\n");
+    out.push_str("            if (Math.mod(year, 400) == 0 || (Math.mod(year, 4) == 0 && Math.mod(year, 100) != 0)) { return 29; }\n");
+    out.push_str("            return 28;\n        }\n");
+    out.push_str("        if (month == 4 || month == 6 || month == 9 || month == 11) { return 30; }\n");
+    out.push_str("        return 31;\n    }\n\n");
+
+    // Current selected value text for choice/multi/time/date/color rows.
     for item in &menu.items {
         match &item.kind {
             ItemKind::Choice { options, .. } => {
@@ -943,6 +1100,30 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                 ));
                 out.push_str("    }\n\n");
             }
+            ItemKind::Time { .. } => {
+                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
+                out.push_str(&format!(
+                    "        return pad2(root.{}_hour) + \":\" + pad2(root.{}_minute);\n",
+                    item.id, item.id
+                ));
+                out.push_str("    }\n\n");
+            }
+            ItemKind::Date { .. } => {
+                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
+                out.push_str(&format!(
+                    "        return \"\" + root.{}_year + \"-\" + pad2(root.{}_month) + \"-\" + pad2(root.{}_day);\n",
+                    item.id, item.id, item.id
+                ));
+                out.push_str("    }\n\n");
+            }
+            ItemKind::Color { .. } => {
+                out.push_str(&format!("    function value-text-{}() -> string {{\n", item.id));
+                out.push_str(&format!(
+                    "        return \"\" + root.{}_red + \",\" + root.{}_green + \",\" + root.{}_blue;\n",
+                    item.id, item.id, item.id
+                ));
+                out.push_str("    }\n\n");
+            }
             _ => {}
         }
     }
@@ -951,7 +1132,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("    function show-back-dot() -> bool {\n");
     out.push_str("        if (root.can-go-back || root.slider-editing) { return true; }\n");
     for item in &menu.items {
-        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
+        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. } | ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. }) {
             out.push_str(&format!("        if (root.chooser-open-{}) {{ return true; }}\n", item.id));
         }
     }
@@ -961,7 +1142,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     // Close any open chooser overlay.
     out.push_str("    function close-choosers() {\n");
     for item in &menu.items {
-        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }) {
+        if matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. } | ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. }) {
             out.push_str(&format!("        root.chooser-open-{} = false;\n", item.id));
         }
     }
@@ -984,6 +1165,29 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                 "        if (root.chooser-open-{id}) {{\n            let next = clamp(root.chooser-highlight-{id} + delta, 0, {last});\n            if (next != root.chooser-highlight-{id}) {{\n                root.chooser-highlight-{id} = next;\n                root.menu-sound({SOUND_SELECT});\n            }} else {{\n                root.menu-sound({SOUND_ERROR});\n            }}\n            return;\n        }}\n",
                 id = item.id
             ));
+        }
+    }
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Time { .. } => {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = Math.mod(root.{id}_hour - delta + 24, 24);\n                root.{id}_hour = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }} else {{\n                let next = Math.mod(root.{id}_minute - delta + 60, 60);\n                root.{id}_minute = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }}\n            if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            ItemKind::Date { .. } => {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_year - delta, {MIN_YEAR}, {MAX_YEAR});\n                if (next != root.{id}_year) {{\n                    root.{id}_year = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_month - delta, 1, 12);\n                if (next != root.{id}_month) {{\n                    root.{id}_month = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n            let next = clamp(root.{id}_day - delta, 1, limit);\n            if (next != root.{id}_day) {{\n                root.{id}_day = next;\n                root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
+                    id = item.id, MIN_YEAR = MIN_YEAR, MAX_YEAR = MAX_YEAR
+                ));
+            }
+            ItemKind::Color { .. } => {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_red - delta, 0, 255);\n                if (next != root.{id}_red) {{ root.{id}_red = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_green - delta, 0, 255);\n                if (next != root.{id}_green) {{ root.{id}_green = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let next = clamp(root.{id}_blue - delta, 0, 255);\n            if (next != root.{id}_blue) {{ root.{id}_blue = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            _ => {}
         }
     }
     out.push_str("        if (root.slider-editing) {\n");
@@ -1047,6 +1251,23 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
             }
         }
     }
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Time { .. } => {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 2);\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            ItemKind::Date { .. } | ItemKind::Color { .. } => {
+                out.push_str(&format!(
+                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 3);\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            _ => {}
+        }
+    }
     out.push_str("        if (root.slider-editing) {\n");
     out.push_str(&format!("            root.menu-sound({SOUND_ERROR});\n"));
     out.push_str("            return;\n");
@@ -1092,7 +1313,13 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                     id = item.id
                 ));
             }
-            ItemKind::Header { .. } | ItemKind::Label { .. } => {}
+            ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. } => {
+                out.push_str(&format!(
+                    "        if (root.selected == {ordinal}) {{\n            root.chooser-open-{id} = true;\n            root.chooser-field-{id} = 0;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    id = item.id
+                ));
+            }
+            ItemKind::Header { .. } | ItemKind::Label { .. } | ItemKind::Progress { .. } => {}
         }
     }
     out.push_str(&format!("        root.menu-sound({SOUND_ERROR});\n"));
@@ -1115,7 +1342,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     let chooser_condition = menu
         .items
         .iter()
-        .filter(|item| matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. }))
+        .filter(|item| matches!(item.kind, ItemKind::Choice { .. } | ItemKind::Multi { .. } | ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. }))
         .map(|item| format!("root.chooser-open-{}", item.id))
         .collect::<Vec<_>>()
         .join(" || ");
@@ -1213,7 +1440,17 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                     item.id
                 ));
             }
-            ItemKind::Choice { label, .. } | ItemKind::Multi { label, .. } => {
+            ItemKind::Progress { label, minimum, maximum, unit, .. } => {
+                out.push_str(&format!(
+                    "            {rid} := QuickUiProgress {{ label: {}; value: root.{}_value; minimum: {}; maximum: {}; unit: {}; background-color: root.theme-background; foreground-color: root.theme-foreground; }}\n",
+                    slint_string(label),
+                    item.id,
+                    slint_float(*minimum),
+                    slint_float(*maximum),
+                    slint_string(unit)
+                ));
+            }
+            ItemKind::Choice { label, .. } | ItemKind::Multi { label, .. } | ItemKind::Time { label, .. } | ItemKind::Date { label, .. } | ItemKind::Color { label, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
                     "            {rid} := QuickUiAction {{ label: {}; value-text: root.value-text-{}(); has-submenu: true; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
@@ -1290,6 +1527,43 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
                         id = item.id
                     ));
                 }
+                out.push_str("        }\n    }\n\n");
+            }
+            _ => {}
+        }
+    }
+
+    // Time/date/color picker overlays: show only the active component.
+    for item in &menu.items {
+        match &item.kind {
+            ItemKind::Time { label, .. } => {
+                out.push_str(&format!("    if root.chooser-open-{id} : Rectangle {{\n", id = item.id));
+                out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n        background: root.theme-background;\n");
+                out.push_str("        VerticalLayout {\n            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n            padding-top: QuickUiMetrics.back-dot-inset + QuickUiMetrics.dot-size + QuickUiMetrics.row-spacing;\n            spacing: QuickUiMetrics.row-spacing;\n");
+                out.push_str(&format!(
+                    "            QuickUiTimePicker {{ label: {}; hour: root.{id}_hour; minute: root.{id}_minute; active-field: root.chooser-field-{id}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label), id = item.id
+                ));
+                out.push_str("        }\n    }\n\n");
+            }
+            ItemKind::Date { label, .. } => {
+                out.push_str(&format!("    if root.chooser-open-{id} : Rectangle {{\n", id = item.id));
+                out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n        background: root.theme-background;\n");
+                out.push_str("        VerticalLayout {\n            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n            padding-top: QuickUiMetrics.back-dot-inset + QuickUiMetrics.dot-size + QuickUiMetrics.row-spacing;\n            spacing: QuickUiMetrics.row-spacing;\n");
+                out.push_str(&format!(
+                    "            QuickUiDatePicker {{ label: {}; year: root.{id}_year; month: root.{id}_month; day: root.{id}_day; active-field: root.chooser-field-{id}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label), id = item.id
+                ));
+                out.push_str("        }\n    }\n\n");
+            }
+            ItemKind::Color { label, .. } => {
+                out.push_str(&format!("    if root.chooser-open-{id} : Rectangle {{\n", id = item.id));
+                out.push_str("        x: 0px;\n        y: 0px;\n        width: root.width;\n        height: root.height;\n        background: root.theme-background;\n");
+                out.push_str("        VerticalLayout {\n            width: parent.width;\n            padding: QuickUiMetrics.menu-padding;\n            padding-top: QuickUiMetrics.back-dot-inset + QuickUiMetrics.dot-size + QuickUiMetrics.row-spacing;\n            spacing: QuickUiMetrics.row-spacing;\n");
+                out.push_str(&format!(
+                    "            QuickUiColorPicker {{ label: {}; red: root.{id}_red; green: root.{id}_green; blue: root.{id}_blue; active-field: root.chooser-field-{id}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; }}\n",
+                    slint_string(label), id = item.id
+                ));
                 out.push_str("        }\n    }\n\n");
             }
             _ => {}
@@ -1410,6 +1684,26 @@ fn generate_root_component(out: &mut String, program: &Program) {
                     }
                     out.push_str(&format!("    callback {}_changed();\n", item.id));
                 }
+                ItemKind::Progress { value, .. } => {
+                    out.push_str(&format!("    in-out property <float> {}_value: {};\n", item.id, slint_float(*value)));
+                }
+                ItemKind::Time { hour, minute, .. } => {
+                    out.push_str(&format!("    in-out property <int> {}_hour: {hour};\n", item.id));
+                    out.push_str(&format!("    in-out property <int> {}_minute: {minute};\n", item.id));
+                    out.push_str(&format!("    callback {}_changed(int, int);\n", item.id));
+                }
+                ItemKind::Date { year, month, day, .. } => {
+                    out.push_str(&format!("    in-out property <int> {}_year: {year};\n", item.id));
+                    out.push_str(&format!("    in-out property <int> {}_month: {month};\n", item.id));
+                    out.push_str(&format!("    in-out property <int> {}_day: {day};\n", item.id));
+                    out.push_str(&format!("    callback {}_changed(int, int, int);\n", item.id));
+                }
+                ItemKind::Color { red, green, blue, .. } => {
+                    out.push_str(&format!("    in-out property <int> {}_red: {red};\n", item.id));
+                    out.push_str(&format!("    in-out property <int> {}_green: {green};\n", item.id));
+                    out.push_str(&format!("    in-out property <int> {}_blue: {blue};\n", item.id));
+                    out.push_str(&format!("    callback {}_changed(int, int, int);\n", item.id));
+                }
                 ItemKind::Header { .. } | ItemKind::Label { .. } => {}
             }
         }
@@ -1456,6 +1750,26 @@ fn generate_root_component(out: &mut String, program: &Program) {
                         out.push_str(&format!("        {}_{k}_checked <=> root.{}_{k}_checked;\n", item.id, item.id));
                     }
                     out.push_str(&format!("        {}_changed => {{ root.{}_changed(); }}\n", item.id, item.id));
+                }
+                ItemKind::Progress { .. } => {
+                    out.push_str(&format!("        {}_value <=> root.{}_value;\n", item.id, item.id));
+                }
+                ItemKind::Time { .. } => {
+                    out.push_str(&format!("        {}_hour <=> root.{}_hour;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_minute <=> root.{}_minute;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_changed(h, m) => {{ root.{}_changed(h, m); }}\n", item.id, item.id));
+                }
+                ItemKind::Date { .. } => {
+                    out.push_str(&format!("        {}_year <=> root.{}_year;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_month <=> root.{}_month;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_day <=> root.{}_day;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_changed(y, m, d) => {{ root.{}_changed(y, m, d); }}\n", item.id, item.id));
+                }
+                ItemKind::Color { .. } => {
+                    out.push_str(&format!("        {}_red <=> root.{}_red;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_green <=> root.{}_green;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_blue <=> root.{}_blue;\n", item.id, item.id));
+                    out.push_str(&format!("        {}_changed(r, g, b) => {{ root.{}_changed(r, g, b); }}\n", item.id, item.id));
                 }
                 ItemKind::Header { .. } | ItemKind::Label { .. } => {}
             }
@@ -1535,6 +1849,10 @@ fn rust_field_name(label: &str) -> String {
 pub fn generate_rust_model(program: &Program) -> String {
     let mut out = String::new();
     out.push_str("// Generated by quick-ui-compiler. Do not edit by hand.\n\n");
+    let mut helper_methods = String::new();
+    let mut uses_time = false;
+    let mut uses_date = false;
+    let mut uses_color = false;
     for menu in &program.menus {
         for item in &menu.items {
             match &item.kind {
@@ -1565,6 +1883,10 @@ pub fn generate_rust_model(program: &Program) -> String {
                     }
                     out.push_str("        }\n    }\n");
                     out.push_str("}\n\n");
+                    helper_methods.push_str(&format!(
+                        "    pub fn set_{id}_choice(&self, value: {type_name}) {{\n        self.set_{id}_value(value.as_value());\n    }}\n    pub fn {id}_choice(&self) -> Option<{type_name}> {{\n        {type_name}::from_value(self.get_{id}_value())\n    }}\n",
+                        id = item.id, type_name = type_name
+                    ));
                 }
                 ItemKind::Multi { options, .. } => {
                     let type_name = rust_type_name(&item.id);
@@ -1598,10 +1920,56 @@ pub fn generate_rust_model(program: &Program) -> String {
                     }
                     out.push_str("]\n    }\n");
                     out.push_str("}\n\n");
+                    let mut set_flags = String::new();
+                    let mut get_flags = String::new();
+                    for (index, _) in options.iter().enumerate() {
+                        set_flags.push_str(&format!("        self.set_{}_{}_checked(flags[{}]);\n", item.id, index, index));
+                        if index > 0 { get_flags.push_str(", "); }
+                        get_flags.push_str(&format!("self.get_{}_{}_checked()", item.id, index));
+                    }
+                    helper_methods.push_str(&format!(
+                        "    pub fn set_{id}_flags(&self, value: {type_name}) {{\n        let flags = value.flags();\n{set_flags}    }}\n    pub fn {id}_flags(&self) -> {type_name} {{\n        {type_name}::from_flags([{get_flags}])\n    }}\n",
+                        id = item.id, type_name = type_name
+                    ));
+                }
+                ItemKind::Time { .. } => {
+                    uses_time = true;
+                    helper_methods.push_str(&format!(
+                        "    pub fn set_{id}_time(&self, value: TimeValue) {{\n        self.set_{id}_hour(value.hour);\n        self.set_{id}_minute(value.minute);\n    }}\n    pub fn {id}_time(&self) -> TimeValue {{\n        TimeValue {{ hour: self.get_{id}_hour(), minute: self.get_{id}_minute() }}\n    }}\n",
+                        id = item.id
+                    ));
+                }
+                ItemKind::Date { .. } => {
+                    uses_date = true;
+                    helper_methods.push_str(&format!(
+                        "    pub fn set_{id}_date(&self, value: DateValue) {{\n        self.set_{id}_year(value.year);\n        self.set_{id}_month(value.month);\n        self.set_{id}_day(value.day);\n    }}\n    pub fn {id}_date(&self) -> DateValue {{\n        DateValue {{ year: self.get_{id}_year(), month: self.get_{id}_month(), day: self.get_{id}_day() }}\n    }}\n",
+                        id = item.id
+                    ));
+                }
+                ItemKind::Color { .. } => {
+                    uses_color = true;
+                    helper_methods.push_str(&format!(
+                        "    pub fn set_{id}_color(&self, value: ColorValue) {{\n        self.set_{id}_red(value.red);\n        self.set_{id}_green(value.green);\n        self.set_{id}_blue(value.blue);\n    }}\n    pub fn {id}_color(&self) -> ColorValue {{\n        ColorValue {{ red: self.get_{id}_red(), green: self.get_{id}_green(), blue: self.get_{id}_blue() }}\n    }}\n",
+                        id = item.id
+                    ));
                 }
                 _ => {}
             }
         }
+    }
+    if uses_time {
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct TimeValue {\n    pub hour: i32,\n    pub minute: i32,\n}\n\n");
+    }
+    if uses_date {
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct DateValue {\n    pub year: i32,\n    pub month: i32,\n    pub day: i32,\n}\n\n");
+    }
+    if uses_color {
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct ColorValue {\n    pub red: i32,\n    pub green: i32,\n    pub blue: i32,\n}\n\n");
+    }
+    if !helper_methods.is_empty() {
+        out.push_str("impl QuickUiWindow {\n");
+        out.push_str(&helper_methods);
+        out.push_str("}\n\n");
     }
     out.push_str("pub fn install_quick_ui_hooks(ui: &QuickUiWindow) {\n");
     out.push_str("    ui.on_limit_text(|text, max_length| {\n");
@@ -1744,6 +2112,33 @@ mod tests {
         let program = compile_file_with_version(dir.join("v.qui"), "9.8.7").unwrap();
         assert!(matches!(&program.menus[0].items[0].kind, ItemKind::Label { text } if text == "Version 9.8.7"));
         assert!(matches!(&program.menus[0].items[1].kind, ItemKind::Action { label, .. } if label == "Release 9.8.7"));
+    }
+
+    #[test]
+    fn parses_progress_time_date_color() {
+        let dir = temp_dir();
+        fs::write(
+            dir.join("extra.qui"),
+            "menu main\n  progress battery \"Battery\" min=0 max=100 value=78 unit=\"%\"\n  time alarm \"Alarm\" value=\"07:30\"\n  date birthday \"Birthday\" value=\"1990-06-15\"\n  color accent \"Accent\" value=\"#3a7bd5\"\n",
+        )
+        .unwrap();
+        let program = compile_file(dir.join("extra.qui")).unwrap();
+        let items = &program.menus[0].items;
+        assert!(matches!(&items[0].kind, ItemKind::Progress { value, unit, .. } if *value == 78.0 && unit == "%"));
+        assert!(matches!(&items[1].kind, ItemKind::Time { hour: 7, minute: 30, .. }));
+        assert!(matches!(&items[2].kind, ItemKind::Date { year: 1990, month: 6, day: 15, .. }));
+        assert!(matches!(&items[3].kind, ItemKind::Color { red: 58, green: 123, blue: 213, .. }));
+
+        fs::write(
+            dir.join("bad-extra.qui"),
+            "menu main\n  progress battery \"Battery\" min=10 max=5\n  time alarm \"Alarm\" value=\"24:00\"\n  date birthday \"Birthday\" value=\"2000-02-30\"\n  color accent \"Accent\" value=\"#xyz\"\n",
+        )
+        .unwrap();
+        let errors = compile_file(dir.join("bad-extra.qui")).unwrap_err();
+        assert!(errors.iter().any(|e| e.message.contains("progress min")));
+        assert!(errors.iter().any(|e| e.message.contains("time value")));
+        assert!(errors.iter().any(|e| e.message.contains("date value")));
+        assert!(errors.iter().any(|e| e.message.contains("color value")));
     }
 
     #[test]

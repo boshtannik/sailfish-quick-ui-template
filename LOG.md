@@ -281,3 +281,23 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Bumped app/RPM version to `0.3.0`; README documents `$version`.
 - Built `quick-ui-0.3.0-1.aarch64.rpm` + SRPM; prepared new release and removed
   v0.2.0.
+
+## 2026-12-22 — progress, time, date, color pickers and typed helpers
+
+- Added `progress <id> "label" min= max= value= [unit=]` display component
+  (`QuickUiProgress`), set from Rust with `<id>_value`.
+- Added focused picker components with the same swipe/hold-drag UX as sliders:
+  - `time <id> "label" value="HH:MM"` (cycles hour/minute);
+  - `date <id> "label" value="YYYY-MM-DD"` (cycles year/month/day, clamps day to
+    month length including leap years);
+  - `color <id> "label" value="#RRGGBB"` (cycles R/G/B with color swatch).
+  Right/good switches active segment, Left/bad closes, Up/Down or hold+drag
+  changes the active segment.
+- Added generated Rust helper value structs and `impl QuickUiWindow` convenience
+  methods: `TimeValue`, `DateValue`, `ColorValue`, plus `set_<id>_choice`,
+  `set_<id>_flags`, `set_<id>_time`, `set_<id>_date`, `set_<id>_color` and
+  matching getters.
+- Added progress/time/date/color examples in Playground and compiler tests for
+  parsing/validation. Verified offscreen editing: alarm 07:30 -> 08:29,
+  birthday 1990-06-15 -> 1991-05-16, accent color 58,123,213 -> 59,124,212,
+  battery progress 42.5.

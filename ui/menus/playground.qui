@@ -6,6 +6,10 @@ menu playground
   slider master_volume "Sound volume" min=0 max=100 step=10 value=100
   choice vibro_strength "Vibration strength" options="Weak,Normal,Strong" value=1
   slider brightness "Brightness" min=10 max=100 step=5 value=80
+  progress battery "Battery" min=0 max=100 value=78 unit="%"
+  time alarm "Alarm" value="07:30"
+  date birthday "Birthday" value="1990-06-15"
+  color accent "Accent color" value="#3a7bd5"
   input nickname "Nickname" placeholder="Enter nickname" value="Quick" max-length=16 style=none invert-on-selected=true
   textarea bio "Bio" placeholder="Tell us about yourself" max-length=160 style=none invert-on-selected=true
   number level "Level" value=7 max-length=3 style=none invert-on-selected=true
