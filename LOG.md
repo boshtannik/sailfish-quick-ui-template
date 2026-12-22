@@ -311,3 +311,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Default volume lowered to 30%: SoundConfig volume 0.3, Main Volume slider
   value=30, Playground Sound volume slider value=30.
+
+## 2026-12-22 — v0.4.1 release
+
+- Default volume set to 30% (SoundConfig and both sample sliders).
+- Bumped app/RPM version to 0.4.1; replaces v0.4.0 release.
