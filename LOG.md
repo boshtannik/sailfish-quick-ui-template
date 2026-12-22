@@ -316,3 +316,18 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Default volume set to 30% (SoundConfig and both sample sliders).
 - Bumped app/RPM version to 0.4.1; replaces v0.4.0 release.
+
+## 2026-12-22 — binary size optimization and 2 MB target
+
+- Added release profile: opt-level="z", lto="fat", codegen-units=1,
+  panic="abort", strip="symbols"; removed unused Slint image/svg feature pulls
+  (with a local Slint femtovg Cargo feature tweak) and removed
+  `image-default-formats` from template deps.
+- Result: RPM shrank from 8,553,277 bytes (~8.55 MB) to ~4.28 MB (4,284,677
+  bytes), binary stripped from 20.9 MB to 7.1 MB.
+- Lower bound analysis: even `xz -9` on the stripped 7.1 MB binary is ~3.4 MB.
+  Reaching the requested <=2 MB (or 0.5 MB) is not possible while Slint +
+  FemtoVG + parley/harfrust/fontique/swash and zbus remain linked. Requires the
+  planned own-renderer migration (own minimal OpenGL renderer + simple text
+  layout/rasterization or system FreeType) and likely replacing zbus with a
+  minimal D-Bus implementation.

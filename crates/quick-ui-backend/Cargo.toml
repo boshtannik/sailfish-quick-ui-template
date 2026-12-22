@@ -9,9 +9,6 @@ description = "Standalone Slint platform backend: SDL2 host, FemtoVG GPU rendere
 [dependencies]
 i-slint-core = { path = "../../../slint-sailfish/slint/internal/core", default-features = false, features = [
     "std",
-    "image-decoders",
-    "image-default-formats",
-    "svg",
 ] }
 # Use the device's fontconfig at runtime instead of requiring a cross
 # pkg-config/sysroot at build time.
@@ -20,6 +17,5 @@ slint = { path = "../../../slint-sailfish/slint/api/rs/slint", default-features 
     "std",
     "compat-1-2",
     "renderer-femtovg",
-    "image-default-formats",
 ] }
 zbus = { version = "5.19", features = ["p2p"] }

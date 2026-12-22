@@ -20,10 +20,16 @@ slint = { path = "../slint-sailfish/slint/api/rs/slint", default-features = fals
     "std",
     "compat-1-2",
     "renderer-femtovg",
-    "image-default-formats",
 ] }
 quick-ui-backend = { path = "crates/quick-ui-backend" }
 
 [build-dependencies]
 slint-build = { path = "../slint-sailfish/slint/api/rs/build" }
 quick-ui-compiler = { path = "crates/quick-ui-compiler" }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
