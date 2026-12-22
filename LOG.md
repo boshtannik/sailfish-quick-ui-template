@@ -258,3 +258,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
   when selected (underlined/bordered styles; none shows neither).
 - Explicitly enabled incremental builds in `.cargo/config.toml`; build caches
   (`.target-xtask` / `target`) are kept between runs instead of being cleaned.
+
+- Fixed selected input styling visibility: text/number inputs are intentionally
+  not inverted, so their selected indicator, border and underline now use the
+  normal foreground color instead of the (invisible on black) selected text
+  color.

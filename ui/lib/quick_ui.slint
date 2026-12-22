@@ -269,7 +269,7 @@ export component QuickUiInput inherits Rectangle {
         y: 0px;
         width: QuickUiMetrics.input-indicator-width;
         height: parent.height;
-        background: root.selected-foreground-color;
+        background: root.foreground-color;
     }
 
     VerticalLayout {
@@ -290,7 +290,7 @@ export component QuickUiInput inherits Rectangle {
             height: root.input-height;
             background: root.background-color;
             border-width: root.selected && root.bordered ? QuickUiMetrics.border-width-selected : 0px;
-            border-color: root.selected ? root.selected-foreground-color : root.foreground-color;
+            border-color: root.foreground-color;
             border-radius: QuickUiMetrics.radius-small;
             clip: true;
 
@@ -340,7 +340,7 @@ export component QuickUiInput inherits Rectangle {
                 y: parent.height - QuickUiMetrics.border-width-selected;
                 width: parent.width;
                 height: QuickUiMetrics.border-width-selected;
-                background: root.selected-foreground-color;
+                background: root.foreground-color;
             }
         }
     }
