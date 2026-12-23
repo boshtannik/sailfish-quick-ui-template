@@ -377,3 +377,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   that extracted metadata (no duplicated component/parameter descriptions);
   Rust access lines are derived from component keyword/fields. Parser now uses
   metadata for allowed properties and mandatory-property validation.
+
+## 2026-12-23 — PC keyboard good/bad action keys
+
+- Global key handling in generated menus now maps Enter to activate/good (same
+  as Right Arrow) and Escape/Backspace to cancel/bad (same as Left Arrow), in
+  addition to arrow navigation. While editing a text field the keys still go
+  to the input.

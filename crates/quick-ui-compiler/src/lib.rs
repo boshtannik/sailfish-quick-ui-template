@@ -1596,8 +1596,8 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("            if (root.editing) { return reject; }\n");
     out.push_str("            if (event.text == Key.DownArrow) { root.select-by(1); return accept; }\n");
     out.push_str("            if (event.text == Key.UpArrow) { root.select-by(-1); return accept; }\n");
-    out.push_str("            if (event.text == Key.RightArrow) { root.activate(); return accept; }\n");
-    out.push_str("            if (event.text == Key.LeftArrow) { root.cancel(); return accept; }\n");
+    out.push_str("            if (event.text == Key.RightArrow || event.text == Key.Return) { root.activate(); return accept; }\n");
+    out.push_str("            if (event.text == Key.LeftArrow || event.text == Key.Escape || event.text == Key.Backspace) { root.cancel(); return accept; }\n");
     out.push_str("            return reject;\n");
     out.push_str("        }\n");
     out.push_str("    }\n");
