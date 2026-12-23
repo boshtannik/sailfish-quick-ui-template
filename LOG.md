@@ -436,3 +436,20 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Added top-level `./do documentation` shorthand (alias of `./do qui
   documentation`) so `./do docu<TAB>` completes to `documentation`; kept
   `./do qui document/TAB` completion working and kept the alias out of help.
+
+## 2026-12-23 — documentation show/file subcommands and section help
+
+- Promoted documentation to top-level `./do documentation` with subcommands
+  `show` and `file [FILE]` (replacing the old `./do qui documentation` and
+  `--print`/`-o` flags). `show` pages ANSI docs on a terminal and prints
+  Markdown when piped; `file` writes Markdown to FILE or default
+  `target/qui-documentation.md` and prints the path.
+- Bare section commands now print their section help: `./do documentation`,
+  `./do rpm` (previously defaulted to build), and `./do completion` (previously
+  defaulted to bash). Removed the old `qui` wrapper; `completion <shell>`
+  remains explicit and `rpm build`/`deploy` remain explicit.
+- Generalized positional argument completion (choices/file) in bash/zsh/fish
+  generated scripts, including file completion for `documentation file`.
+  Verified generated bash/zsh/fish completion scripts and interactive tab
+  completion for `./do docu<TAB>` -> `documentation` and
+  `./do documentation sh<TAB>` -> `show`.

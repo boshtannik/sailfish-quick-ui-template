@@ -25,13 +25,16 @@ cd sailfish-quick-ui-template
 ./do check      # backend + compiler tests and workspace checks
 ./do rpm build  # build the aarch64 RPM
 ./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
-./do qui documentation  # browse the .qui component reference in less
+./do documentation show  # browse the .qui component reference in less
+./do documentation file  # write Markdown reference (default target/qui-documentation.md)
 ```
 
-`./do qui documentation` generates a styled terminal reference of all `.qui`
+`./do documentation` prints help for the documentation section.
+`./do documentation show` generates a styled terminal reference of all `.qui`
 components (mandatory/optional parameters, Rust access) and opens it in `less`
-for searching/navigation. `./do documentation` is accepted as a shorthand.
-Use `--print` to print Markdown or `--output FILE` to write Markdown directly.
+for searching/navigation; when piped/non-terminal it prints Markdown instead.
+`./do documentation file [FILE]` writes Markdown to `FILE` (default
+`target/qui-documentation.md`) and prints the path.
 
 No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when
@@ -41,18 +44,22 @@ installs it explicitly with `devel-su`; no questions are asked when
 
 Tab completion for `./do` commands, subcommands and options is generated on
 demand from the single CLI definition in `xtask/src/cli.rs` (the same tree that
-generates `./do help`), so there are no hand-maintained shell scripts to update:
+generates `./do help`), so there are no hand-maintained shell scripts to update.
+`./do completion` prints help for the completion command:
 
 ```sh
-# Bash (add to ~/.bashrc)
+# Bash (run from this repo; after pulling changes, re-run it in existing shells)
 eval "$(./do completion bash)"
 
-# Zsh (add to ~/.zshrc after compinit)
+# Zsh (after compinit; run from this repo)
 eval "$(./do completion zsh)"
 
 # Fish
 ./do completion fish | source
 ```
+
+Bare section commands print their own help: `./do documentation`, `./do rpm`,
+and `./do completion`.
 
 ### Using the `.qui` language
 
@@ -149,7 +156,7 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
 - `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
 - `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator;
   component structs + doc comments in `src/components.rs` are the single source
-  for validation metadata and `./do qui documentation`.
+  for validation metadata and `./do documentation show`.
 - `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
   vibration.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.

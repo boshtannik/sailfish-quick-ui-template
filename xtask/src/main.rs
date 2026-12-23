@@ -267,22 +267,26 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
     Ok(())
 }
 
-fn qui_help() {
-    print!("{}", cli::render_qui_help());
+fn documentation_help() {
+    print!("{}", cli::render_documentation_help());
 }
 
-fn qui_documentation(args: &[String]) -> Result<(), String> {
-    let docs = quick_ui_compiler::render_markdown_documentation();
-    if let Some(output) = option_spec(args, &cli::OUTPUT) {
-        let path = PathBuf::from(output);
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
-        }
-        fs::write(&path, docs).map_err(|e| format!("write {}: {e}", path.display()))?;
-        println!("{}", path.display());
-        return Ok(());
+fn rpm_help() {
+    print!("{}", cli::render_rpm_help());
+}
+
+fn completion_help() {
+    print!("{}", cli::render_completion_help());
+}
+
+fn documentation_show(args: &[String]) -> Result<(), String> {
+    if let Some(extra) = args.first() {
+        return Err(format!(
+            "unexpected argument {extra:?} for 'documentation show'; try 'do documentation help'"
+        ));
     }
-    if has(args, cli::PRINT.long) || !io::stdout().is_terminal() {
+    let docs = quick_ui_compiler::render_markdown_documentation();
+    if !io::stdout().is_terminal() {
         print!("{docs}");
         return Ok(());
     }
@@ -298,6 +302,50 @@ fn qui_documentation(args: &[String]) -> Result<(), String> {
             print!("{terminal_docs}");
             Ok(())
         }
+    }
+}
+
+fn documentation_file(args: &[String]) -> Result<(), String> {
+    let mut target: Option<PathBuf> = None;
+    for arg in args {
+        if arg.starts_with('-') {
+            return Err(format!(
+                "unknown option {arg:?} for 'documentation file'; try 'do documentation help'"
+            ));
+        }
+        if target.is_some() {
+            return Err(format!(
+                "unexpected argument {arg:?} for 'documentation file'; try 'do documentation help'"
+            ));
+        }
+        target = Some(PathBuf::from(arg));
+    }
+    let path = target.unwrap_or_else(|| project_root().join(cli::DEFAULT_DOCUMENTATION_FILE));
+    let docs = quick_ui_compiler::render_markdown_documentation();
+    if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    fs::write(&path, docs).map_err(|e| format!("write {}: {e}", path.display()))?;
+    println!("{}", path.display());
+    Ok(())
+}
+
+fn dispatch_documentation(args: &[String]) -> Result<(), String> {
+    let Some(sub) = args.first() else {
+        documentation_help();
+        return Ok(());
+    };
+    let subrest = &args[1..];
+    match sub.as_str() {
+        "show" => documentation_show(subrest),
+        "file" => documentation_file(subrest),
+        "help" | "--help" | "-h" => {
+            documentation_help();
+            Ok(())
+        }
+        other => Err(format!(
+            "unknown documentation subcommand {other:?}; use 'do documentation help'"
+        )),
     }
 }
 
@@ -486,29 +534,23 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
-        "documentation" => qui_documentation(rest),
-        "qui" => {
-            let Some(sub) = rest.first() else {
-                qui_help();
+        "documentation" => dispatch_documentation(rest),
+        "completion" => {
+            let Some(shell) = rest.first() else {
+                completion_help();
                 return Ok(());
             };
-            let subrest = &rest[1..];
-            match sub.as_str() {
-                "documentation" => qui_documentation(subrest),
+            match shell.as_str() {
                 "help" | "--help" | "-h" => {
-                    qui_help();
+                    completion_help();
                     Ok(())
                 }
-                other => Err(format!(
-                    "unknown qui subcommand {other:?}; use 'qui help' or 'qui documentation'"
-                )),
+                shell => {
+                    let script = completion::render(shell)?;
+                    print!("{script}");
+                    Ok(())
+                }
             }
-        }
-        "completion" => {
-            let shell = rest.first().map(String::as_str).unwrap_or("bash");
-            let script = completion::render(shell)?;
-            print!("{script}");
-            Ok(())
         }
         "dev" => {
             let backend = option_spec(rest, &cli::BACKEND).unwrap_or_else(|| m.desktop_backend.clone());
@@ -521,23 +563,26 @@ fn main_run() -> Result<(), String> {
             }
         }
         "rpm" => {
-            let sub = rest.first().map(String::as_str).unwrap_or("build");
-            let subrest = if rest.is_empty() {
-                &[] as &[String]
-            } else {
-                &rest[1..]
+            let Some(sub) = rest.first() else {
+                rpm_help();
+                return Ok(());
             };
-            match sub {
+            let subrest = &rest[1..];
+            match sub.as_str() {
                 "build" => {
-                    rpm_build(rest, &m, dry)?;
+                    rpm_build(subrest, &m, dry)?;
                     Ok(())
                 }
                 "deploy" => {
                     let rpm_path = rpm_build(subrest, &m, dry)?;
                     rpm_deploy(subrest, &m, &rpm_path, dry)
                 }
+                "help" | "--help" | "-h" => {
+                    rpm_help();
+                    Ok(())
+                }
                 other => Err(format!(
-                    "unknown rpm subcommand {other:?}; use 'rpm build' or 'rpm deploy'"
+                    "unknown rpm subcommand {other:?}; use 'do rpm help'"
                 )),
             }
         }

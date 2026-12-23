@@ -138,18 +138,27 @@ fn render_bash() -> String {
         let Some(argument) = context.command.arguments.first() else {
             continue;
         };
-        if context.depth() == 1 {
-            out.push_str(&format!(
-                "    if [[ \"$path\" == \"{}\" && ${{COMP_CWORD}} -eq 2 ]]; then\n",
-                context.path
-            ));
-            out.push_str(&format!(
-                "        COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n",
-                argument.choices.join(" ")
-            ));
-            out.push_str("        return 0\n");
-            out.push_str("    fi\n\n");
+        let argument_word = context.depth() + 1;
+        out.push_str(&format!(
+            "    if [[ \"$path\" == \"{}\" && ${{COMP_CWORD}} -eq {argument_word} ]]; then\n",
+            context.path
+        ));
+        match argument.value {
+            ValueSpec::Choices(choices) => {
+                out.push_str(&format!(
+                    "        COMPREPLY=( $(compgen -W \"{}\" -- \"$cur\") )\n",
+                    choices.join(" ")
+                ));
+            }
+            ValueSpec::File => {
+                out.push_str("        COMPREPLY=( $(compgen -f -- \"$cur\") )\n");
+            }
+            ValueSpec::Text => {
+                out.push_str("        COMPREPLY=()\n");
+            }
         }
+        out.push_str("        return 0\n");
+        out.push_str("    fi\n\n");
     }
 
     out.push_str("    case \"$path\" in\n");
@@ -284,18 +293,25 @@ fn render_zsh() -> String {
         let Some(argument) = context.command.arguments.first() else {
             continue;
         };
-        if context.depth() == 1 {
-            out.push_str(&format!(
-                "    if (( CURRENT == 3 )) && [[ \"$path\" == \"{}\" ]]; then\n",
-                context.path
-            ));
-            out.push_str(&format!(
-                "        compadd -- {}\n",
-                argument.choices.join(" ")
-            ));
-            out.push_str("        return\n");
-            out.push_str("    fi\n\n");
+        let argument_word = context.depth() + 2;
+        out.push_str(&format!(
+            "    if (( CURRENT == {argument_word} )) && [[ \"$path\" == \"{}\" ]]; then\n",
+            context.path
+        ));
+        match argument.value {
+            ValueSpec::Choices(choices) => {
+                out.push_str(&format!(
+                    "        compadd -- {}\n",
+                    choices.join(" ")
+                ));
+            }
+            ValueSpec::File => {
+                out.push_str("        _files\n");
+            }
+            ValueSpec::Text => {}
         }
+        out.push_str("        return\n");
+        out.push_str("    fi\n\n");
     }
 
     out.push_str("    if [[ \"$cur\" == -* ]]; then\n");
@@ -391,12 +407,25 @@ fn render_fish() -> String {
     for context in &contexts {
         for argument in context.command.arguments {
             let condition = fish_path_condition(&context.path);
-            out.push_str(&format!(
-                "complete -c do -f -n '{}' -a '{}' -d '{}'\n",
-                fish_quote(&condition),
-                fish_quote(&argument.choices.join(" ")),
-                fish_quote(&format!("{}: {}", argument.name, argument.help))
-            ));
+            let description = format!("{}: {}", argument.name, argument.help);
+            match argument.value {
+                ValueSpec::Choices(choices) => {
+                    out.push_str(&format!(
+                        "complete -c do -f -n '{}' -a '{}' -d '{}'\n",
+                        fish_quote(&condition),
+                        fish_quote(&choices.join(" ")),
+                        fish_quote(&description)
+                    ));
+                }
+                ValueSpec::File => {
+                    out.push_str(&format!(
+                        "complete -c do -n '{}' -F -d '{}'\n",
+                        fish_quote(&condition),
+                        fish_quote(&description)
+                    ));
+                }
+                ValueSpec::Text => {}
+            }
         }
     }
 
@@ -471,13 +500,17 @@ mod tests {
         let bash = render_bash();
         assert!(bash.contains("compgen -W \"sdl2 sdl native\""));
         assert!(bash.contains("compgen -W \"bash zsh fish\""));
-        assert!(bash.contains("\"qui:documentation\""));
+        assert!(bash.contains("\"documentation:show\""));
+        assert!(bash.contains("\"documentation:file\""));
+        assert!(bash.contains("compgen -f"));
         let zsh = render_zsh();
         assert!(zsh.contains("compadd -- sdl2 sdl native"));
-        assert!(zsh.contains("'documentation:generate the .qui component reference and open it'"));
+        assert!(zsh.contains("\"documentation:show\""));
+        assert!(zsh.contains("'show:show the .qui component reference"));
         let fish = render_fish();
         assert!(fish.contains("-xa 'sdl2 sdl native'"));
-        assert!(fish.contains("-a documentation"));
-        assert!(fish.contains("-s o -l output -r -F") || fish.contains("-l output -r -F"));
+        assert!(fish.contains("-a show"));
+        assert!(fish.contains("-a file"));
+        assert!(fish.contains("-F -d 'file: Markdown output path"));
     }
 }

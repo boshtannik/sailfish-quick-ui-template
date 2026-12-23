@@ -5,6 +5,7 @@
 //! require editing separate completion files.
 
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish"];
+pub const DEFAULT_DOCUMENTATION_FILE: &str = "target/qui-documentation.md";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueSpec {
@@ -53,7 +54,7 @@ impl OptionSpec {
 #[derive(Clone, Copy, Debug)]
 pub struct ArgumentSpec {
     pub name: &'static str,
-    pub choices: &'static [&'static str],
+    pub value: ValueSpec,
     pub help: &'static str,
 }
 
@@ -75,25 +76,6 @@ pub struct HelpOptionGroup {
     pub options: &'static [OptionSpec],
 }
 
-const HELP_GROUPS: &[HelpOptionGroup] = &[
-    HelpOptionGroup {
-        label: "qui documentation options",
-        options: &[PRINT, OUTPUT],
-    },
-    HelpOptionGroup {
-        label: "dev options",
-        options: &[BACKEND],
-    },
-    HelpOptionGroup {
-        label: "rpm deploy options",
-        options: &[SSHLOGIN, SSHPASS, BIN],
-    },
-    HelpOptionGroup {
-        label: "check/dev/rpm options",
-        options: &[DRY_RUN],
-    },
-];
-
 pub const DRY_RUN: OptionSpec = OptionSpec {
     long: "--dry-run",
     short: None,
@@ -110,24 +92,6 @@ pub const BACKEND: OptionSpec = OptionSpec {
     value: Some(ValueSpec::Choices(&["sdl2", "sdl", "native"])),
     value_name: "NAME",
     help: "desktop backend (sdl2 default)",
-};
-
-pub const PRINT: OptionSpec = OptionSpec {
-    long: "--print",
-    short: None,
-    aliases: &[],
-    value: None,
-    value_name: "",
-    help: "print Markdown to stdout instead of terminal view",
-};
-
-pub const OUTPUT: OptionSpec = OptionSpec {
-    long: "--output",
-    short: Some("-o"),
-    aliases: &[],
-    value: Some(ValueSpec::File),
-    value_name: "FILE",
-    help: "write Markdown to FILE",
 };
 
 pub const BIN: OptionSpec = OptionSpec {
@@ -157,10 +121,42 @@ pub const SSHPASS: OptionSpec = OptionSpec {
     help: "skip interactive password prompt (aliases: --ssh-password, --shhpass)",
 };
 
+const ROOT_HELP_GROUPS: &[HelpOptionGroup] = &[
+    HelpOptionGroup {
+        label: "dev options",
+        options: &[BACKEND],
+    },
+    HelpOptionGroup {
+        label: "rpm deploy options",
+        options: &[SSHLOGIN, SSHPASS, BIN],
+    },
+    HelpOptionGroup {
+        label: "check/dev/rpm options",
+        options: &[DRY_RUN],
+    },
+];
+
+const RPM_HELP_GROUPS: &[HelpOptionGroup] = &[
+    HelpOptionGroup {
+        label: "rpm deploy options",
+        options: &[SSHLOGIN, SSHPASS, BIN],
+    },
+    HelpOptionGroup {
+        label: "rpm build/deploy options",
+        options: &[DRY_RUN],
+    },
+];
+
 const SHELL_ARGUMENT: ArgumentSpec = ArgumentSpec {
     name: "shell",
-    choices: SHELLS,
-    help: "which shell to print (default bash)",
+    value: ValueSpec::Choices(SHELLS),
+    help: "which shell to print (bash, zsh, or fish)",
+};
+
+const FILE_ARGUMENT: ArgumentSpec = ArgumentSpec {
+    name: "file",
+    value: ValueSpec::File,
+    help: "Markdown output path (default target/qui-documentation.md)",
 };
 
 const CHECK: CommandSpec = CommandSpec {
@@ -185,21 +181,32 @@ const DEV: CommandSpec = CommandSpec {
     help_hidden: false,
 };
 
-const DOCUMENTATION: CommandSpec = CommandSpec {
-    name: "documentation",
-    usage: " [opts]",
-    help: "generate the .qui component reference and open it",
-    options: &[PRINT, OUTPUT],
+const DOCUMENTATION_SHOW: CommandSpec = CommandSpec {
+    name: "show",
+    usage: "",
+    help: "show the .qui component reference (ANSI pager on a terminal; Markdown when piped)",
+    options: &[],
     arguments: &[],
     subcommands: &[],
     notes: "",
     help_hidden: false,
 };
 
-const QUI_HELP: CommandSpec = CommandSpec {
+const DOCUMENTATION_FILE: CommandSpec = CommandSpec {
+    name: "file",
+    usage: " [FILE]",
+    help: "write the Markdown .qui component reference to FILE (default target/qui-documentation.md)",
+    options: &[],
+    arguments: &[FILE_ARGUMENT],
+    subcommands: &[],
+    notes: "",
+    help_hidden: false,
+};
+
+const DOCUMENTATION_HELP: CommandSpec = CommandSpec {
     name: "help",
     usage: "",
-    help: "show qui help",
+    help: "show documentation help",
     options: &[],
     arguments: &[],
     subcommands: &[],
@@ -207,14 +214,18 @@ const QUI_HELP: CommandSpec = CommandSpec {
     help_hidden: true,
 };
 
-const QUI: CommandSpec = CommandSpec {
-    name: "qui",
+const DOCUMENTATION: CommandSpec = CommandSpec {
+    name: "documentation",
     usage: "",
-    help: ".qui component documentation",
+    help: ".qui component reference",
     options: &[],
     arguments: &[],
-    subcommands: &[DOCUMENTATION, QUI_HELP],
-    notes: "On a terminal the documentation is ANSI-formatted and paged with less -R.",
+    subcommands: &[
+        DOCUMENTATION_SHOW,
+        DOCUMENTATION_FILE,
+        DOCUMENTATION_HELP,
+    ],
+    notes: "`show` pages ANSI-formatted docs with less -R on a terminal; pipes/non-terminals get Markdown.\n`file` writes Markdown (default target/qui-documentation.md) and prints the path.",
     help_hidden: false,
 };
 
@@ -240,21 +251,32 @@ const RPM_DEPLOY: CommandSpec = CommandSpec {
     help_hidden: false,
 };
 
+const RPM_HELP: CommandSpec = CommandSpec {
+    name: "help",
+    usage: "",
+    help: "show rpm help",
+    options: &[],
+    arguments: &[],
+    subcommands: &[],
+    notes: "",
+    help_hidden: true,
+};
+
 const RPM: CommandSpec = CommandSpec {
     name: "rpm",
     usage: "",
     help: "build or deploy an aarch64 RPM",
     options: &[],
     arguments: &[],
-    subcommands: &[RPM_BUILD, RPM_DEPLOY],
-    notes: "",
+    subcommands: &[RPM_BUILD, RPM_DEPLOY, RPM_HELP],
+    notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.",
     help_hidden: false,
 };
 
 const COMPLETION: CommandSpec = CommandSpec {
     name: "completion",
     usage: " [bash|zsh|fish]",
-    help: "print shell completion script (default bash)",
+    help: "print shell completion script for bash, zsh, or fish",
     options: &[],
     arguments: &[SHELL_ARGUMENT],
     subcommands: &[],
@@ -273,31 +295,20 @@ const HELP: CommandSpec = CommandSpec {
     help_hidden: true,
 };
 
-const DOCUMENTATION_ALIAS: CommandSpec = CommandSpec {
-    name: "documentation",
-    usage: " [opts]",
-    help: "generate the .qui component reference and open it",
-    options: &[PRINT, OUTPUT],
-    arguments: &[],
-    subcommands: &[],
-    notes: "",
-    help_hidden: true,
-};
-
 pub const ROOT: CommandSpec = CommandSpec {
     name: "do",
     usage: "",
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, QUI, DOCUMENTATION_ALIAS, RPM, COMPLETION, HELP],
+    subcommands: &[CHECK, DEV, DOCUMENTATION, RPM, COMPLETION, HELP],
     notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
     help_hidden: false,
 };
 
 #[derive(Debug)]
 pub struct Context {
-    /// Space-separated path from the root, e.g. `qui documentation`; empty for root.
+    /// Space-separated path from the root, e.g. `documentation show`; empty for root.
     pub path: String,
     pub command: &'static CommandSpec,
 }
@@ -326,11 +337,7 @@ impl Context {
     }
 }
 
-fn collect_contexts(
-    command: &'static CommandSpec,
-    path: &str,
-    out: &mut Vec<Context>,
-) {
+fn collect_contexts(command: &'static CommandSpec, path: &str, out: &mut Vec<Context>) {
     out.push(Context {
         path: path.to_string(),
         command,
@@ -402,15 +409,37 @@ fn render_help_option_groups(out: &mut String, groups: &[HelpOptionGroup]) {
 }
 
 pub fn render_help() -> String {
-    render_help_for(&ROOT, "do", HELP_GROUPS)
+    render_help_for(&ROOT, "do", ROOT_HELP_GROUPS)
 }
 
-pub fn render_qui_help() -> String {
-    let qui_groups = [HelpOptionGroup {
-        label: "documentation options",
-        options: &[PRINT, OUTPUT],
-    }];
-    render_help_for(&QUI, "do qui", &qui_groups)
+pub fn render_documentation_help() -> String {
+    render_help_for(&DOCUMENTATION, "do documentation", &[])
+}
+
+pub fn render_rpm_help() -> String {
+    render_help_for(&RPM, "do rpm", RPM_HELP_GROUPS)
+}
+
+pub fn render_completion_help() -> String {
+    let mut out = String::new();
+    out.push_str("usage: do completion <shell>\n\nshells:\n");
+    for shell in SHELLS {
+        out.push_str(&format!("  {shell:<27}{}\n", shell_description(shell)));
+    }
+    out.push_str("\nPrint the script and activate it, e.g.:\n");
+    out.push_str("  eval \"$(./do completion bash)\"\n");
+    out.push_str("  eval \"$(./do completion zsh)\"\n");
+    out.push_str("  ./do completion fish | source\n");
+    out
+}
+
+fn shell_description(shell: &str) -> &'static str {
+    match shell {
+        "bash" => "print bash completion script",
+        "zsh" => "print zsh completion script",
+        "fish" => "print fish completion script",
+        _ => "print completion script",
+    }
 }
 
 fn render_help_for(
@@ -453,15 +482,15 @@ mod tests {
     #[test]
     fn root_help_lists_commands_and_options_concisely() {
         let help = render_help();
-        assert!(help.contains("qui documentation [opts]"));
+        assert!(help.contains("documentation show"));
+        assert!(help.contains("documentation file [FILE]"));
         assert!(help.contains("rpm build [--bin NAME]"));
         assert!(help.contains("completion [bash|zsh|fish]"));
-        assert!(help.contains("qui documentation options:"));
         assert!(help.contains("rpm deploy options:"));
         assert!(help.contains("check/dev/rpm options:"));
-        assert!(!help.contains("qui <command>"));
+        assert!(!help.contains("qui documentation"));
         for context in contexts().into_iter().skip(1) {
-            if context.path == "documentation" || context.name() == "help" {
+            if context.command.help_hidden {
                 continue;
             }
             for option in context.command.options {
@@ -476,18 +505,33 @@ mod tests {
     }
 
     #[test]
-    fn qui_help_is_generated_from_tree() {
-        let help = render_qui_help();
-        assert!(help.starts_with("usage: do qui <command> [options]"));
-        assert!(help.contains("documentation [opts]"));
-        assert!(help.contains("documentation options:"));
-        assert!(help.contains("--print"));
+    fn documentation_help_describes_show_and_file() {
+        let help = render_documentation_help();
+        assert!(help.starts_with("usage: do documentation <command> [options]"));
+        assert!(help.contains("show"));
+        assert!(help.contains("file [FILE]"));
+        assert!(help.contains("less -R"));
+        assert!(help.contains("target/qui-documentation.md"));
+    }
+
+    #[test]
+    fn rpm_and_completion_have_section_help() {
+        let rpm = render_rpm_help();
+        assert!(rpm.starts_with("usage: do rpm <command> [options]"));
+        assert!(rpm.contains("build [--bin NAME]"));
+        assert!(rpm.contains("deploy [opts]"));
+        let completion = render_completion_help();
+        assert!(completion.starts_with("usage: do completion <shell>"));
+        for shell in SHELLS {
+            assert!(completion.contains(shell));
+        }
     }
 
     #[test]
     fn contexts_contain_nested_commands() {
         let paths: Vec<String> = contexts().into_iter().map(|c| c.path).collect();
-        assert!(paths.contains(&"qui documentation".to_string()));
+        assert!(paths.contains(&"documentation show".to_string()));
+        assert!(paths.contains(&"documentation file".to_string()));
         assert!(paths.contains(&"rpm deploy".to_string()));
     }
 }
