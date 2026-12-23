@@ -432,3 +432,7 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Simplified generated `./do help` / `./do qui help` back to the concise flat
   command list and compact option groups while still deriving command names,
   usages, option labels/descriptions and notes from `xtask/src/cli.rs`.
+
+- Added top-level `./do documentation` shorthand (alias of `./do qui
+  documentation`) so `./do docu<TAB>` completes to `documentation`; kept
+  `./do qui document/TAB` completion working and kept the alias out of help.

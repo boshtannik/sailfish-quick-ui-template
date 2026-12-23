@@ -66,6 +66,7 @@ pub struct CommandSpec {
     pub arguments: &'static [ArgumentSpec],
     pub subcommands: &'static [CommandSpec],
     pub notes: &'static str,
+    pub help_hidden: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -170,6 +171,7 @@ const CHECK: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const DEV: CommandSpec = CommandSpec {
@@ -180,6 +182,7 @@ const DEV: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const DOCUMENTATION: CommandSpec = CommandSpec {
@@ -190,6 +193,7 @@ const DOCUMENTATION: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const QUI_HELP: CommandSpec = CommandSpec {
@@ -200,6 +204,7 @@ const QUI_HELP: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: true,
 };
 
 const QUI: CommandSpec = CommandSpec {
@@ -210,6 +215,7 @@ const QUI: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[DOCUMENTATION, QUI_HELP],
     notes: "On a terminal the documentation is ANSI-formatted and paged with less -R.",
+    help_hidden: false,
 };
 
 const RPM_BUILD: CommandSpec = CommandSpec {
@@ -220,6 +226,7 @@ const RPM_BUILD: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const RPM_DEPLOY: CommandSpec = CommandSpec {
@@ -230,6 +237,7 @@ const RPM_DEPLOY: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const RPM: CommandSpec = CommandSpec {
@@ -240,6 +248,7 @@ const RPM: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[RPM_BUILD, RPM_DEPLOY],
     notes: "",
+    help_hidden: false,
 };
 
 const COMPLETION: CommandSpec = CommandSpec {
@@ -250,6 +259,7 @@ const COMPLETION: CommandSpec = CommandSpec {
     arguments: &[SHELL_ARGUMENT],
     subcommands: &[],
     notes: "",
+    help_hidden: false,
 };
 
 const HELP: CommandSpec = CommandSpec {
@@ -260,6 +270,18 @@ const HELP: CommandSpec = CommandSpec {
     arguments: &[],
     subcommands: &[],
     notes: "",
+    help_hidden: true,
+};
+
+const DOCUMENTATION_ALIAS: CommandSpec = CommandSpec {
+    name: "documentation",
+    usage: " [opts]",
+    help: "generate the .qui component reference and open it",
+    options: &[PRINT, OUTPUT],
+    arguments: &[],
+    subcommands: &[],
+    notes: "",
+    help_hidden: true,
 };
 
 pub const ROOT: CommandSpec = CommandSpec {
@@ -268,8 +290,9 @@ pub const ROOT: CommandSpec = CommandSpec {
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
-    subcommands: &[CHECK, DEV, QUI, RPM, COMPLETION, HELP],
+    subcommands: &[CHECK, DEV, QUI, DOCUMENTATION_ALIAS, RPM, COMPLETION, HELP],
     notes: "Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\nThe RPM is installed with devel-su on the phone (system package install).",
+    help_hidden: false,
 };
 
 #[derive(Debug)]
@@ -334,7 +357,7 @@ fn collect_help_commands(
     out: &mut Vec<(String, &'static str)>,
 ) {
     for sub in command.subcommands {
-        if sub.name == "help" {
+        if sub.help_hidden {
             continue;
         }
         if sub.subcommands.is_empty() {
@@ -438,7 +461,7 @@ mod tests {
         assert!(help.contains("check/dev/rpm options:"));
         assert!(!help.contains("qui <command>"));
         for context in contexts().into_iter().skip(1) {
-            if context.name() == "help" {
+            if context.path == "documentation" || context.name() == "help" {
                 continue;
             }
             for option in context.command.options {

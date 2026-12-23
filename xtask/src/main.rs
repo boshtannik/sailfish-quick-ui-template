@@ -486,6 +486,7 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
+        "documentation" => qui_documentation(rest),
         "qui" => {
             let Some(sub) = rest.first() else {
                 qui_help();
