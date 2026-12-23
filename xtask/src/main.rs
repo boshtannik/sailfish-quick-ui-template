@@ -436,10 +436,10 @@ fn help() {
  commands:\n\
    check                       backend/compiler tests and workspace static checks\n\
    dev [--backend NAME]        build + run the app on PC (sdl2 default)\n\
-   qui-documentation [opts]    generate the .qui component reference and open it in less\n\
+   qui documentation [opts]    generate the .qui component reference and open it in less\n\
    rpm build [--bin NAME]      build aarch64 RPM (no official SDK)\n\
    rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\n\
- qui-documentation options:\n\
+ qui documentation options:\n\
    --print                     print Markdown to stdout instead of opening less\n\
    -o, --output FILE           write Markdown to FILE\n\n\
  rpm deploy options:\n\
@@ -492,7 +492,16 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
-        "qui-documentation" => qui_documentation(rest),
+        "qui" => {
+            let sub = rest.first().map(String::as_str).unwrap_or("documentation");
+            let subrest = if rest.is_empty() { &[] as &[String] } else { &rest[1..] };
+            match sub {
+                "documentation" => qui_documentation(subrest),
+                other => Err(format!(
+                    "unknown qui subcommand {other:?}; use 'qui documentation'"
+                )),
+            }
+        }
         "dev" => {
             let backend = option(rest, &["--backend"]).unwrap_or_else(|| m.desktop_backend.clone());
             let bin = option(rest, &["--bin"]).unwrap_or_else(|| m.bin.clone());

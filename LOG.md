@@ -351,3 +351,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Added `./do qui-documentation` in xtask: generates Markdown, opens it in
   `less -R` on a terminal, prints to stdout for pipes/AI (`--print`), or writes
   a file with `--output FILE`.
+
+- Renamed documentation command to `./do qui documentation` (subcommand style,
+  consistent with `rpm build` / `rpm deploy`).

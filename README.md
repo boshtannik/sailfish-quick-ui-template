@@ -25,10 +25,10 @@ cd sailfish-quick-ui-template
 ./do check      # backend + compiler tests and workspace checks
 ./do rpm build  # build the aarch64 RPM
 ./do rpm deploy --sshlogin user@host --sshpass 'password'  # run on phone
-./do qui-documentation  # browse the .qui component reference in less
+./do qui documentation  # browse the .qui component reference in less
 ```
 
-`./do qui-documentation` generates a Markdown reference of all `.qui`
+`./do qui documentation` generates a Markdown reference of all `.qui`
 components (mandatory/optional parameters, Rust access) and opens it in `less`
 for searching/navigation. Use `--print` to print Markdown or `--output FILE` to
 write it directly.
