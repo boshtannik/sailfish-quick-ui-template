@@ -14,6 +14,9 @@
 //!   action quit "Quit"
 //! ```
 
+pub mod docs;
+pub use docs::render_markdown_documentation;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;

@@ -341,3 +341,13 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Default FPS limit changed from 120 to 30 (DEFAULT_MAX_FPS=30 and Playground
   fps_limit value=2); runtime choices unchanged (5/15/30/60/120/Not limited).
+
+## 2026-12-23 — generated `.qui` documentation and ./do qui-documentation
+
+- Added `quick-ui-compiler::docs::render_markdown_documentation()` with a
+  component schema covering title, label, action, toggle, slider, progress,
+  input, textarea, number, choice, multi, time, date and color, plus language
+  structure and common conventions.
+- Added `./do qui-documentation` in xtask: generates Markdown, opens it in
+  `less -R` on a terminal, prints to stdout for pipes/AI (`--print`), or writes
+  a file with `--output FILE`.

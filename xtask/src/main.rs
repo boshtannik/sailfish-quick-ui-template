@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -259,6 +259,35 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
     Ok(())
 }
 
+fn qui_documentation(args: &[String]) -> Result<(), String> {
+    let docs = quick_ui_compiler::render_markdown_documentation();
+    if let Some(output) = option(args, &["--output", "-o"]) {
+        let path = PathBuf::from(output);
+        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
+            fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+        }
+        fs::write(&path, docs).map_err(|e| format!("write {}: {e}", path.display()))?;
+        println!("{}", path.display());
+        return Ok(());
+    }
+    if has(args, "--print") || !io::stdout().is_terminal() {
+        print!("{docs}");
+        return Ok(());
+    }
+    let path = target_dir().join("qui-documentation.md");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    fs::write(&path, docs).map_err(|e| format!("write {}: {e}", path.display()))?;
+    match Command::new("less").arg("-R").arg(&path).status() {
+        Ok(_) => Ok(()),
+        Err(_) => {
+            print!("{}", fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?);
+            Ok(())
+        }
+    }
+}
+
 fn default_desktop(m: &Manifest, bin: &str) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec=/usr/bin/{bin}\nIcon={}\nX-Nemo-Single-Instance=no\n",
@@ -458,6 +487,7 @@ fn main_run() -> Result<(), String> {
                 dry,
             )
         }
+        "qui-documentation" => qui_documentation(rest),
         "dev" => {
             let backend = option(rest, &["--backend"]).unwrap_or_else(|| m.desktop_backend.clone());
             let bin = option(rest, &["--bin"]).unwrap_or_else(|| m.bin.clone());
