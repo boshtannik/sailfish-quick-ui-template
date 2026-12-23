@@ -364,3 +364,16 @@ cursor-at-end, dots/navigation, and audio is still pending.
   (not hidden; visible but outside the app-authoring area). Developers normally
   only edit `.qui` files in `ui/`, and can open `framework/quick_ui.slint` when
   they want to customize component rendering or extend components.
+
+## 2026-12-23 — component docs generated from Rust component definitions
+
+- Added `crates/quick-ui-compiler/src/components.rs`: real Rust component structs
+  (`Title`, `Slider`, `Input`, ...) with doc comments on structs and fields.
+  `Option<T>` marks optional parameters; marker types live in
+  `component_types.rs`.
+- Added `metadata.rs` which reads `components.rs` via `include_str!`, extracts
+  summaries/parameter docs/types, and supplies component validation metadata.
+- Rewrote `docs.rs` to generate Markdown and ANSI terminal docs entirely from
+  that extracted metadata (no duplicated component/parameter descriptions);
+  Rust access lines are derived from component keyword/fields. Parser now uses
+  metadata for allowed properties and mandatory-property validation.

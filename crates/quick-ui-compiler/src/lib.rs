@@ -14,6 +14,9 @@
 //!   action quit "Quit"
 //! ```
 
+pub mod component_types;
+pub mod components;
+mod metadata;
 pub mod docs;
 pub use docs::{render_markdown_documentation, render_terminal_documentation};
 
@@ -375,22 +378,25 @@ impl Compiler {
             index += 3;
         }
 
-        let allowed: &[&str] = match command {
-            "action" => &["to"],
-            "toggle" => &["value"],
-            "slider" => &["min", "max", "step", "value"],
-            "input" | "textarea" => &["placeholder", "value", "style", "max-length", "invert-on-selected"],
-            "number" => &["value", "max-length", "style", "invert-on-selected"],
-            "choice" | "multi" => &["options", "value"],
-            "progress" => &["min", "max", "value", "unit"],
-            "time" => &["value"],
-            "date" => &["value"],
-            "color" => &["value"],
-            _ => &[],
+        let spec_keyword = if command == "header" { "title" } else { command };
+        let Some(spec) = metadata::component(spec_keyword) else {
+            self.error(path, line, format!("unknown item type `{command}`"));
+            return None;
         };
+        let allowed = spec.allowed_properties();
         for key in props.keys() {
             if !allowed.contains(&key.as_str()) {
                 self.error(path, line, format!("unknown property `{key}` for `{command}`"));
+                return None;
+            }
+        }
+        for field in spec.mandatory_fields() {
+            if field.name != "id"
+                && field.name != "label"
+                && field.name != "text"
+                && !props.contains_key(&field.name)
+            {
+                self.error(path, line, format!("missing mandatory property `{}` for `{command}`", field.name));
                 return None;
             }
         }

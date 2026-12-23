@@ -126,7 +126,9 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   for normal `.qui` apps; open it when you want to customize component
   rendering or extend the framework.
 - `assets/icons/` — Sailfish launcher icon (SVG, BMP and 86/108/128/172 PNGs).
-- `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator.
+- `crates/quick-ui-compiler` — `.qui` parser, validator, Slint/Rust generator;
+  component structs + doc comments in `src/components.rs` are the single source
+  for validation metadata and `./do qui documentation`.
 - `crates/quick-ui-backend` — SDL2/OpenGL/FemtoVG, Sailfish Maliit, audio and
   vibration.
 - `src/main.rs` — app wiring, callbacks, themes and configuration.
