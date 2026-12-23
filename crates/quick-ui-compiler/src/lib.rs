@@ -1594,10 +1594,10 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("        focus-on-click: false;\n");
     out.push_str("        key-pressed(event) => {\n");
     out.push_str("            if (root.editing) { return reject; }\n");
-    out.push_str("            if (event.text == Key.DownArrow) { root.select-by(1); return accept; }\n");
-    out.push_str("            if (event.text == Key.UpArrow) { root.select-by(-1); return accept; }\n");
-    out.push_str("            if (event.text == Key.RightArrow || event.text == Key.Return) { root.activate(); return accept; }\n");
-    out.push_str("            if (event.text == Key.LeftArrow || event.text == Key.Escape || event.text == Key.Backspace) { root.cancel(); return accept; }\n");
+    out.push_str("            if (event.text == Key.RightArrow || event.text == Key.Return || event.text == \"l\") { root.activate(); return accept; }\n");
+    out.push_str("            if (event.text == Key.LeftArrow || event.text == Key.Escape || event.text == Key.Backspace || event.text == \"h\") { root.cancel(); return accept; }\n");
+    out.push_str("            if (event.text == Key.DownArrow || event.text == \"j\") { root.select-by(1); return accept; }\n");
+    out.push_str("            if (event.text == Key.UpArrow || event.text == \"k\") { root.select-by(-1); return accept; }\n");
     out.push_str("            return reject;\n");
     out.push_str("        }\n");
     out.push_str("    }\n");

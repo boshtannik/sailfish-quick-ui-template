@@ -389,3 +389,7 @@ cursor-at-end, dots/navigation, and audio is still pending.
   Escape in its TextInput `key-pressed` callback and forwards to the menu's
   cancel/exit-editing path; Backspace and Left Arrow remain available to the
   text editor.
+
+- Added vim navigation keys for PC: `j`/`k` = down/up select, `l` = right /
+  good/activate, `h` = left / bad/cancel. Typing in text inputs still works
+  because key-focus rejects while editing.
