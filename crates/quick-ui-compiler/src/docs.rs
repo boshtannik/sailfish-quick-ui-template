@@ -186,7 +186,7 @@ pub fn render_markdown_documentation() -> String {
 
     out.push_str("## Component details\n\n");
     for spec in components() {
-        out.push_str(&format!("### `{}`\n\n{}\n\n", spec.keyword, spec.summary));
+        out.push_str(&format!("### Component `{}`\n\n{}\n\n", spec.keyword, spec.summary));
         out.push_str(&format!("**Syntax**\n\n```text\n{}\n```\n\n", component_syntax(spec)));
         out.push_str("**Mandatory parameters**\n\n");
         out.push_str("| Parameter | Type | Description |\n|---|---|---|\n");
@@ -334,7 +334,7 @@ pub fn render_terminal_documentation() -> String {
     for spec in components() {
         out.push('\n');
         out.push_str(&format!(
-            "{ANSI_BOLD}{ANSI_UNDERLINE}{ANSI_YELLOW}{}{ANSI_RESET}\n\n",
+            "{ANSI_BOLD}{ANSI_UNDERLINE}{ANSI_YELLOW}Component {}{ANSI_RESET}\n\n",
             spec.keyword
         ));
         write_wrapped(&mut out, &spec.summary, "  ", false);
@@ -390,7 +390,7 @@ mod tests {
         assert!(markdown.contains("## Components"));
         assert!(markdown.contains("## Component details"));
         for spec in components() {
-            assert!(markdown.contains(&format!("### `{}`", spec.keyword)), "missing {}", spec.keyword);
+            assert!(markdown.contains(&format!("### Component `{}`", spec.keyword)), "missing {}", spec.keyword);
             for field in &spec.fields {
                 assert!(markdown.contains(&format!("| `{}` |", field.name)), "missing field {}", field.name);
             }
@@ -404,6 +404,7 @@ mod tests {
         assert!(text.contains("Quick UI .qui Component Reference"));
         assert!(text.contains(ANSI_BOLD));
         assert!(text.contains("slider"));
-        assert!(!text.contains("### `slider`"));
+        assert!(text.contains("Component slider"));
+        assert!(!text.contains("### Component"));
     }
 }
