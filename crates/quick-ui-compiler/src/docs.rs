@@ -316,6 +316,156 @@ pub fn render_markdown_documentation() -> String {
     out
 }
 
+
+const ANSI_RESET: &str = "\x1b[0m";
+const ANSI_BOLD: &str = "\x1b[1m";
+const ANSI_CYAN: &str = "\x1b[36m";
+const ANSI_GREEN: &str = "\x1b[32m";
+const ANSI_YELLOW: &str = "\x1b[33m";
+const ANSI_UNDERLINE: &str = "\x1b[4m";
+const TERMINAL_WIDTH: usize = 88;
+
+fn style_inline(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let mut code = false;
+    let mut bold = false;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '`' {
+            code = !code;
+            out.push_str(if code { ANSI_CYAN } else { ANSI_RESET });
+            i += 1;
+            continue;
+        }
+        if ch == '*' && chars.get(i + 1) == Some(&'*') {
+            bold = !bold;
+            out.push_str(if bold { ANSI_BOLD } else { ANSI_RESET });
+            i += 2;
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    if code || bold {
+        out.push_str(ANSI_RESET);
+    }
+    out
+}
+
+fn write_wrapped(out: &mut String, text: &str, indent: &str, bullet: bool) {
+    let first_prefix = if bullet { "  • ".to_string() } else { indent.to_string() };
+    let continuation_prefix = if bullet { "    ".to_string() } else { indent.to_string() };
+    let width = TERMINAL_WIDTH.saturating_sub(first_prefix.len()).max(20);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let visible_len = current.chars().filter(|c| *c != '`' && *c != '*').count();
+        let word_len = word.chars().filter(|c| *c != '`' && *c != '*').count();
+        if !current.is_empty() && visible_len + 1 + word_len > width {
+            lines.push(current);
+            current = String::new();
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    for (index, line) in lines.iter().enumerate() {
+        if index == 0 {
+            out.push_str(&first_prefix);
+        } else {
+            out.push('\n');
+            out.push_str(&continuation_prefix);
+        }
+        out.push_str(&style_inline(line));
+    }
+    out.push('\n');
+}
+
+/// Render the component reference as ANSI-styled text for terminal display.
+pub fn render_terminal_documentation() -> String {
+    let mut out = String::new();
+    out.push_str(&format!("\n{ANSI_BOLD}{ANSI_CYAN}Quick UI .qui Component Reference{ANSI_RESET}\n\n"));
+    write_wrapped(
+        &mut out,
+        "Quick UI is a swipe-first, monochrome menu framework for Sailfish OS and PC. UI screens are written in .qui files using plain lines with no curly braces. The compiler validates declarations at build time and generates typed Rust bindings.",
+        "",
+        false,
+    );
+    out.push('\n');
+    out.push_str(&format!("{ANSI_BOLD}{ANSI_GREEN}Components{ANSI_RESET}\n\n"));
+    for doc in COMPONENTS {
+        let line = format!("**{}** — {}", doc.keyword, doc.summary);
+        write_wrapped(&mut out, &line, "", true);
+    }
+    out.push('\n');
+    out.push_str(&format!("{ANSI_BOLD}{ANSI_GREEN}Language structure and common conventions{ANSI_RESET}\n\n"));
+    for (syntax, description) in STRUCTURE {
+        let line = format!("`{}` — {}", syntax, description);
+        write_wrapped(&mut out, &line, "", true);
+    }
+    for line in [
+        "Every component starts with a mandatory <id> (unique ASCII identifier). It generates the Rust property and callback names (<id>_...).",
+        "Optional boolean properties are written true/false; string values are quoted with \"...\".",
+        "invert-on-selected (alias invert_on_selected) applies to input, textarea, and number.",
+        "Input style decoration is visible only while the field is selected.",
+    ] {
+        write_wrapped(&mut out, line, "", true);
+    }
+    out.push('\n');
+    out.push_str(&format!("{ANSI_BOLD}{ANSI_GREEN}Component details{ANSI_RESET}\n"));
+    for doc in COMPONENTS {
+        out.push('\n');
+        out.push_str(&format!(
+            "{ANSI_BOLD}{ANSI_UNDERLINE}{ANSI_YELLOW}{}{ANSI_RESET}\n\n",
+            doc.keyword
+        ));
+        write_wrapped(&mut out, doc.summary, "  ", false);
+        out.push('\n');
+        out.push_str(&format!("{ANSI_BOLD}Syntax{ANSI_RESET}\n"));
+        out.push_str(&format!("  {ANSI_CYAN}{}{ANSI_RESET}\n\n", doc.syntax));
+        out.push_str(&format!("{ANSI_BOLD}Mandatory parameters{ANSI_RESET}\n"));
+        for param in doc.mandatory {
+            let line = format!("**{}** ({}) — {}", param.name, param.kind, param.description);
+            write_wrapped(&mut out, &line, "", true);
+        }
+        out.push_str(&format!("{ANSI_BOLD}Optional parameters{ANSI_RESET}\n"));
+        if doc.optional.is_empty() {
+            out.push_str("  None.\n");
+        } else {
+            for param in doc.optional {
+                let line = format!("**{}** ({}) — {}", param.name, param.kind, param.description);
+                write_wrapped(&mut out, &line, "", true);
+            }
+        }
+        out.push_str(&format!("{ANSI_BOLD}Rust access{ANSI_RESET}\n"));
+        for line in doc.rust {
+            write_wrapped(&mut out, line, "", true);
+        }
+    }
+    out.push('\n');
+    out.push_str(&format!("{ANSI_BOLD}{ANSI_GREEN}Example screen{ANSI_RESET}\n\n"));
+    out.push_str(&format!("{ANSI_CYAN}"));
+    out.push_str("# ui/screens/main.qui\ninclude ../menus/about.qui\n\nroot main\n\nmenu main\n");
+    out.push_str("  title heading \"Quick UI\"\n");
+    out.push_str("  label hint \"Swipe up/down to select · right to activate · left to cancel\"\n");
+    out.push_str("  toggle invert \"Invert colors\" value=false\n");
+    out.push_str("  slider volume \"Volume\" min=0 max=100 step=5 value=30\n");
+    out.push_str("  input name \"Name\" placeholder=\"Type your name\" max-length=24 style=none invert-on-selected=true\n");
+    out.push_str("  time alarm \"Alarm\" value=\"07:30\"\n");
+    out.push_str("  date birthday \"Birthday\" value=\"1990-06-15\"\n");
+    out.push_str("  color accent \"Accent color\" value=\"#3a7bd5\"\n");
+    out.push_str("  action about \"About\" to=about\n");
+    out.push_str("  action quit \"Quit\"\n");
+    out.push_str(ANSI_RESET);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,5 +482,14 @@ mod tests {
             assert!(markdown.contains("**Optional parameters**"));
         }
         assert!(markdown.contains("| `invert-on-selected` |"));
+    }
+
+    #[test]
+    fn renders_ansi_terminal_docs() {
+        let text = render_terminal_documentation();
+        assert!(text.contains("Quick UI .qui Component Reference"));
+        assert!(text.contains(ANSI_BOLD));
+        assert!(text.contains("slider"));
+        assert!(!text.contains("### `slider`"));
     }
 }

@@ -259,6 +259,18 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
     Ok(())
 }
 
+fn qui_help() {
+    println!(
+        "usage: do qui <command> [options]\n\n\
+ commands:\n\
+   documentation [opts]        generate the .qui component reference and open it\n\n\
+ documentation options:\n\
+   --print                     print Markdown to stdout\n\
+   -o, --output FILE           write Markdown to FILE\n\n\
+ On a terminal the documentation is ANSI-formatted and paged with less -R."
+    );
+}
+
 fn qui_documentation(args: &[String]) -> Result<(), String> {
     let docs = quick_ui_compiler::render_markdown_documentation();
     if let Some(output) = option(args, &["--output", "-o"]) {
@@ -274,15 +286,16 @@ fn qui_documentation(args: &[String]) -> Result<(), String> {
         print!("{docs}");
         return Ok(());
     }
-    let path = target_dir().join("qui-documentation.md");
+    let terminal_docs = quick_ui_compiler::render_terminal_documentation();
+    let path = target_dir().join("qui-documentation.ansi");
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
-    fs::write(&path, docs).map_err(|e| format!("write {}: {e}", path.display()))?;
+    fs::write(&path, terminal_docs.as_bytes()).map_err(|e| format!("write {}: {e}", path.display()))?;
     match Command::new("less").arg("-R").arg(&path).status() {
         Ok(_) => Ok(()),
         Err(_) => {
-            print!("{}", fs::read_to_string(&path).map_err(|e| format!("read {}: {e}", path.display()))?);
+            print!("{terminal_docs}");
             Ok(())
         }
     }
@@ -436,11 +449,11 @@ fn help() {
  commands:\n\
    check                       backend/compiler tests and workspace static checks\n\
    dev [--backend NAME]        build + run the app on PC (sdl2 default)\n\
-   qui documentation [opts]    generate the .qui component reference and open it in less\n\
+   qui documentation [opts]    generate the .qui component reference and open it\n\
    rpm build [--bin NAME]      build aarch64 RPM (no official SDK)\n\
    rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\n\
  qui documentation options:\n\
-   --print                     print Markdown to stdout instead of opening less\n\
+   --print                     print Markdown to stdout instead of terminal view\n\
    -o, --output FILE           write Markdown to FILE\n\n\
  rpm deploy options:\n\
    --sshlogin user@host        skip interactive login prompt\n\
@@ -493,12 +506,19 @@ fn main_run() -> Result<(), String> {
             )
         }
         "qui" => {
-            let sub = rest.first().map(String::as_str).unwrap_or("documentation");
-            let subrest = if rest.is_empty() { &[] as &[String] } else { &rest[1..] };
-            match sub {
+            let Some(sub) = rest.first() else {
+                qui_help();
+                return Ok(());
+            };
+            let subrest = &rest[1..];
+            match sub.as_str() {
                 "documentation" => qui_documentation(subrest),
+                "help" | "--help" | "-h" => {
+                    qui_help();
+                    Ok(())
+                }
                 other => Err(format!(
-                    "unknown qui subcommand {other:?}; use 'qui documentation'"
+                    "unknown qui subcommand {other:?}; use 'qui help' or 'qui documentation'"
                 )),
             }
         }

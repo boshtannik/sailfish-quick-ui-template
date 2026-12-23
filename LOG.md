@@ -354,3 +354,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Renamed documentation command to `./do qui documentation` (subcommand style,
   consistent with `rpm build` / `rpm deploy`).
+
+- `./do qui` with no subcommand now prints `qui` help; `./do qui help` does the
+  same. `./do qui documentation` renders ANSI-formatted terminal docs and pages
+  them with `less -R`; non-terminal output / `--print` / `--output` still use
+  Markdown.

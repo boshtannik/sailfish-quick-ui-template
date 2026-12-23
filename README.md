@@ -28,10 +28,10 @@ cd sailfish-quick-ui-template
 ./do qui documentation  # browse the .qui component reference in less
 ```
 
-`./do qui documentation` generates a Markdown reference of all `.qui`
+`./do qui documentation` generates a styled terminal reference of all `.qui`
 components (mandatory/optional parameters, Rust access) and opens it in `less`
 for searching/navigation. Use `--print` to print Markdown or `--output FILE` to
-write it directly.
+write Markdown directly.
 
 No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when

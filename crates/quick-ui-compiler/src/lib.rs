@@ -15,7 +15,7 @@
 //! ```
 
 pub mod docs;
-pub use docs::render_markdown_documentation;
+pub use docs::{render_markdown_documentation, render_terminal_documentation};
 
 use std::collections::HashMap;
 use std::fmt;
