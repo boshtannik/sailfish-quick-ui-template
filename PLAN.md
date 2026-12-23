@@ -92,7 +92,7 @@ Rules validated by the compiler:
   ui/screens/main.qui          entry declarations
   ui/screens/parts/            reusable fragments
   ui/menus/                    standalone menu files
-  .quick-ui/quick_ui.slint     internal component library (no std-widgets/assets)
+  framework/quick_ui.slint     component library implementation (customizable)
   crates/quick-ui-compiler     parser + validator + Slint code generator
   crates/quick-ui-backend      SDL2/OpenGL/FemtoVG + Maliit + SDL audio
   assets/sounds/               generated WAV files

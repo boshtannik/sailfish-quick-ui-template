@@ -360,7 +360,7 @@ cursor-at-end, dots/navigation, and audio is still pending.
   them with `less -R`; non-terminal output / `--print` / `--output` still use
   Markdown.
 
-- Moved internal component library from `ui/lib/quick_ui.slint` to hidden
-  `.quick-ui/quick_ui.slint`; `build.rs` points there. App developers only need
-  `ui/screens/` and `ui/menus/` `.qui` files; component implementation remains
-  discoverable under `.quick-ui/`.
+- Moved component library implementation out of `ui/` to `framework/quick_ui.slint`
+  (not hidden; visible but outside the app-authoring area). Developers normally
+  only edit `.qui` files in `ui/`, and can open `framework/quick_ui.slint` when
+  they want to customize component rendering or extend components.

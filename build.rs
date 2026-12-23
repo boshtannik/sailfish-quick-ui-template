@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 const UI_ROOT: &str = "ui";
 const MAIN_UI_FILE: &str = "ui/screens/main.qui";
-const LIBRARY_FILE: &str = ".quick-ui/quick_ui.slint";
+const LIBRARY_FILE: &str = "framework/quick_ui.slint";
 const GENERATED_SLINT_FILE: &str = "quick_ui_generated.slint";
 const GENERATED_MODEL_FILE: &str = "quick_ui_model.rs";
 
