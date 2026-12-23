@@ -49,7 +49,8 @@ generates `./do help`), so there are no hand-maintained shell scripts to update.
 
 ```sh
 # Bash (run from this repo; after pulling changes, re-run it in existing shells)
-eval "$(./do completion bash)"
+eval "$(./do completion bash)"     # not "| source" — that is fish syntax
+source <(./do completion bash)     # equivalent bash alternative
 
 # Zsh (after compinit; run from this repo)
 eval "$(./do completion zsh)"

@@ -426,10 +426,11 @@ pub fn render_completion_help() -> String {
     for shell in SHELLS {
         out.push_str(&format!("  {shell:<27}{}\n", shell_description(shell)));
     }
-    out.push_str("\nActivate it (bash/zsh use eval; fish uses pipe to source):\n");
-    out.push_str("  eval \"$(./do completion bash)\"\n");
-    out.push_str("  eval \"$(./do completion zsh)\"\n");
-    out.push_str("  ./do completion fish | source\n");
+    out.push_str("\nActivate it:\n");
+    out.push_str("  Bash:  eval \"$(./do completion bash)\"    (NOT \"| source\" — that is fish syntax)\n");
+    out.push_str("  Bash:  source <(./do completion bash)\n");
+    out.push_str("  Zsh:   eval \"$(./do completion zsh)\"\n");
+    out.push_str("  Fish:  ./do completion fish | source\n");
     out
 }
 

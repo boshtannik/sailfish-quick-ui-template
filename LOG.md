@@ -458,3 +458,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
   `./do completion bash | source` (fish-style pipe misuse in bash) no longer
   panics with "failed printing to stdout: Broken pipe"; bash users must use
   `eval "$(./do completion bash)"`.
+
+- Clarified completion activation help/README: bash/zsh use `eval "$(./do
+  completion bash|zsh)"` (or bash `source <(...)`); `| source` is fish syntax.
