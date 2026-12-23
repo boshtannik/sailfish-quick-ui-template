@@ -37,6 +37,21 @@ No Sailfish SDK is required. `./do rpm deploy` copies the RPM to the phone and
 installs it explicitly with `devel-su`; no questions are asked when
 `--sshlogin` and `--sshpass` are given.
 
+### Shell completion
+
+Tab completion for `./do` commands, subcommands and options:
+
+```sh
+# Bash (add to ~/.bashrc)
+eval "$(./do completion bash)"
+
+# Zsh (add to ~/.zshrc after compinit)
+eval "$(./do completion zsh)"
+
+# Fish
+./do completion fish | source
+```
+
 ### Using the `.qui` language
 
 Screens are declared in `.qui` files using plain lines, no curly braces:

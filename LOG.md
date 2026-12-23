@@ -409,3 +409,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   and implemented it for `Time`, `Date`, `Color` in `components.rs`; metadata
   extracts the trait implementations and generated docs automatically include
   the acceleration/calm behavior for those components (not for slider/choice/etc).
+
+## 2026-12-23 — shell tab completion for ./do
+
+- Added `completions/do.bash`, `do.zsh`, `do.fish` covering top-level commands,
+  `qui documentation|help`, `rpm build|deploy`, options and backend values.
+- Added `./do completion [bash|zsh|fish]` to print the completion script and
+  documented how to source it in the README.

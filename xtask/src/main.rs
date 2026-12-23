@@ -451,7 +451,8 @@ fn help() {
    dev [--backend NAME]        build + run the app on PC (sdl2 default)\n\
    qui documentation [opts]    generate the .qui component reference and open it\n\
    rpm build [--bin NAME]      build aarch64 RPM (no official SDK)\n\
-   rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\n\
+   rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\
+   completion [bash|zsh|fish]  print shell completion script (default bash)\n\n\
  qui documentation options:\n\
    --print                     print Markdown to stdout instead of terminal view\n\
    -o, --output FILE           write Markdown to FILE\n\n\
@@ -521,6 +522,21 @@ fn main_run() -> Result<(), String> {
                     "unknown qui subcommand {other:?}; use 'qui help' or 'qui documentation'"
                 )),
             }
+        }
+        "completion" => {
+            let shell = rest.first().map(String::as_str).unwrap_or("bash");
+            let script = match shell {
+                "bash" => include_str!("../../completions/do.bash"),
+                "zsh" => include_str!("../../completions/do.zsh"),
+                "fish" => include_str!("../../completions/do.fish"),
+                other => {
+                    return Err(format!(
+                        "unsupported shell {other:?}; use bash, zsh, or fish"
+                    ))
+                }
+            };
+            print!("{script}");
+            Ok(())
         }
         "dev" => {
             let backend = option(rest, &["--backend"]).unwrap_or_else(|| m.desktop_backend.clone());
