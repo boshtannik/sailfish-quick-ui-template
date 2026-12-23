@@ -69,7 +69,8 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   rows show `<number selected>/<number available>` (e.g. `2/2`) in that spot.
   Fixed multi count expression precedence so values show `2/2`, not `110/2`.
 - [x] Playground Features multi controls real app state (Sound effects,
-  Vibration) and Vibro strength choice maps to backend vibration strength.
+  Vibration), Vibro strength maps to backend vibration strength, and FPS limit
+  choice (5/15/30/60/120/Not limited) drives the real frame limiter.
   Removed placeholder Difficulty choice and Turbo mode toggle/option since they
   had no real behavior.
 - [x] Input/textarea style parameter: `style=underlined` (default, line under

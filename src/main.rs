@@ -9,6 +9,11 @@ include!(concat!(env!("OUT_DIR"), "/quick_ui_model.rs"));
 const INK: (u8, u8, u8) = (0, 0, 0);
 const PAPER: (u8, u8, u8) = (255, 255, 255);
 const PERCENT_MAX: f32 = 100.0;
+const FPS_5: u32 = 5;
+const FPS_15: u32 = 15;
+const FPS_30: u32 = 30;
+const FPS_60: u32 = 60;
+const FPS_120: u32 = 120;
 
 fn rgb((red, green, blue): (u8, u8, u8)) -> slint::Color {
     slint::Color::from_rgb_u8(red, green, blue)
@@ -32,6 +37,28 @@ fn map_sound(sound: QuickUiSound) -> quick_ui_backend::Sound {
     }
 }
 
+fn fps_limit_to_value(limit: FpsLimit) -> Option<u32> {
+    match limit {
+        FpsLimit::Ui5 => Some(FPS_5),
+        FpsLimit::Ui15 => Some(FPS_15),
+        FpsLimit::Ui30 => Some(FPS_30),
+        FpsLimit::Ui60 => Some(FPS_60),
+        FpsLimit::Ui120 => Some(FPS_120),
+        FpsLimit::NotLimited => None,
+    }
+}
+
+fn fps_limit_from_option(max_fps: Option<u32>) -> FpsLimit {
+    match max_fps {
+        Some(FPS_5) => FpsLimit::Ui5,
+        Some(FPS_15) => FpsLimit::Ui15,
+        Some(FPS_30) => FpsLimit::Ui30,
+        Some(FPS_60) => FpsLimit::Ui60,
+        Some(FPS_120) | Some(_) => FpsLimit::Ui120,
+        None => FpsLimit::NotLimited,
+    }
+}
+
 fn map_vibration_strength(strength: VibroStrength) -> quick_ui_backend::VibrationStrength {
     match strength {
         VibroStrength::Weak => quick_ui_backend::VibrationStrength::Weak,
@@ -50,6 +77,7 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_features_0_checked(options.sound.enabled);
     ui.set_features_1_checked(options.vibration.enabled);
     ui.set_master_volume_value(options.sound.volume * PERCENT_MAX);
+    ui.set_fps_limit_value(fps_limit_from_option(options.max_fps).as_value());
     ui.set_vibro_strength_value(
         match options.vibration.strength {
             quick_ui_backend::VibrationStrength::Weak => VibroStrength::Weak,
@@ -81,6 +109,11 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_vibro_strength_changed(|value| {
         if let Some(strength) = VibroStrength::from_value(value) {
             quick_ui_backend::set_vibration_strength(map_vibration_strength(strength));
+        }
+    });
+    ui.on_fps_limit_changed(|value| {
+        if let Some(limit) = FpsLimit::from_value(value) {
+            quick_ui_backend::set_max_fps(fps_limit_to_value(limit));
         }
     });
     let history = Rc::new(RefCell::new(Vec::<String>::new()));

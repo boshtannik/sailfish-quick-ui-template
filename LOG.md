@@ -331,3 +331,10 @@ cursor-at-end, dots/navigation, and audio is still pending.
   planned own-renderer migration (own minimal OpenGL renderer + simple text
   layout/rasterization or system FreeType) and likely replacing zbus with a
   minimal D-Bus implementation.
+
+## 2026-12-23 — Playground FPS limit choice
+
+- Added `choice fps_limit "FPS limit" options="5,15,30,60,120,Not limited"
+  value=4` to Playground and wired `on_fps_limit_changed` to
+  `quick_ui_backend::set_max_fps` (Not limited -> None). Initial choice value
+  is synchronized from `RuntimeOptions::max_fps`; default remains 120 FPS.
