@@ -280,6 +280,7 @@ export component QuickUiInput inherits Rectangle {
     property <color> surface: root.inverted ? root.selected-background-color : root.background-color;
 
     callback edited(text: string);
+    callback escape-pressed();
 
     height: root.input-height + QuickUiMetrics.input-chrome-height;
     border-radius: QuickUiMetrics.radius-small;
@@ -355,6 +356,13 @@ export component QuickUiInput inherits Rectangle {
                 input-type: root.numeric ? InputType.number : InputType.text;
                 vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
                 edited => { root.edited(input.text); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.escape-pressed();
+                        return accept;
+                    }
+                    return reject;
+                }
             }
 
             if root.selected && !root.bordered && root.underlined : Rectangle {

@@ -1414,7 +1414,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
             ItemKind::Input { label, placeholder, multiline, style, max_length, invert_on_selected, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
-                    "            {rid} := QuickUiInput {{ label: {}; placeholder: {}; max-length: {max_length}; text <=> root.{}_text; multiline: {}; numeric: false; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: {}; max-length: {max_length}; text <=> root.{}_text; multiline: {}; numeric: false; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} escape-pressed => {{ root.cancel(); }} }}\n",
                     slint_string(label),
                     slint_string(placeholder),
                     item.id,
@@ -1430,7 +1430,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
             ItemKind::Number { label, max_length, style, invert_on_selected, .. } => {
                 let sel = format!("root.selected == {}", ordinal.unwrap());
                 out.push_str(&format!(
-                    "            {rid} := QuickUiInput {{ label: {}; placeholder: \"\"; max-length: {max_length}; text <=> root.{}_text; multiline: false; numeric: true; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} }}\n",
+                    "            {rid} := QuickUiInput {{ label: {}; placeholder: \"\"; max-length: {max_length}; text <=> root.{}_text; multiline: false; numeric: true; bordered: {}; underlined: {}; invert-on-selected: {}; selected: {sel}; background-color: root.theme-background; foreground-color: root.theme-foreground; selected-background-color: root.theme-selected-background; selected-foreground-color: root.theme-selected-foreground; edited(text) => {{ root.{}_text = root.menu-limit-text(text, {max_length}); root.{}_edited(root.{}_text); }} escape-pressed => {{ root.cancel(); }} }}\n",
                     slint_string(label),
                     item.id,
                     if style.is_bordered() { "true" } else { "false" },

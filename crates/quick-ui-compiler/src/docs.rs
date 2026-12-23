@@ -181,7 +181,7 @@ pub fn render_markdown_documentation() -> String {
     out.push_str("- Every component starts with a mandatory `<id>` (unique ASCII identifier). ");
     out.push_str("It generates the Rust property and callback names (`<id>_...`).\n");
     out.push_str("- Optional boolean properties are written `true`/`false`; string values are quoted with `\"...\"`.\n");
-    out.push_str("- PC keyboard: Up/Down select, Right/Enter good/activate, Left/Esc/Backspace bad/cancel.\n");
+    out.push_str("- PC keyboard: Up/Down select, Right/Enter good/activate, Left/Esc/Backspace bad/cancel; Esc leaves text editing.\n");
     out.push_str("- `invert-on-selected` (alias `invert_on_selected`) applies to `input`, `textarea`, and `number`.\n");
     out.push_str("- Input `style` decoration is visible only while the field is selected.\n\n");
 
@@ -325,7 +325,7 @@ pub fn render_terminal_documentation() -> String {
     for line in [
         "Every component starts with a mandatory <id> (unique ASCII identifier). It generates the Rust property and callback names (<id>_...).",
         "Optional boolean properties are written true/false; string values are quoted with \"...\".",
-        "PC keyboard: Up/Down select, Right/Enter good/activate, Left/Esc/Backspace bad/cancel.",
+        "PC keyboard: Up/Down select, Right/Enter good/activate, Left/Esc/Backspace bad/cancel; Esc leaves text editing.",
         "invert-on-selected (alias invert_on_selected) applies to input, textarea, and number.",
         "Input style decoration is visible only while the field is selected.",
     ] {

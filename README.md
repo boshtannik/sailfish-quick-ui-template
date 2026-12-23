@@ -77,7 +77,7 @@ menu main
   and each item gets typed callbacks/properties to wire in `src/main.rs`
   (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
 - PC keyboard: Up/Down select, Right/Enter good/activate, Left/Esc/Backspace
-  bad/cancel.
+  bad/cancel; Esc leaves text editing.
 - Theme colors are exposed as `theme-background`, `theme-foreground`,
   `theme-selected-background`, and `theme-selected-foreground`.
 - Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited, default 30)

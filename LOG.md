@@ -384,3 +384,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
   as Right Arrow) and Escape/Backspace to cancel/bad (same as Left Arrow), in
   addition to arrow navigation. While editing a text field the keys still go
   to the input.
+
+- Fixed leaving text edit mode from PC keyboard: `QuickUiInput` now intercepts
+  Escape in its TextInput `key-pressed` callback and forwards to the menu's
+  cancel/exit-editing path; Backspace and Left Arrow remain available to the
+  text editor.
