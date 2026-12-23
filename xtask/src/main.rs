@@ -436,14 +436,19 @@ fn help() {
  commands:\n\
    check                       backend/compiler tests and workspace static checks\n\
    dev [--backend NAME]        build + run the app on PC (sdl2 default)\n\
+   qui-documentation [opts]    generate the .qui component reference and open it in less\n\
    rpm build [--bin NAME]      build aarch64 RPM (no official SDK)\n\
    rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\n\
+ qui-documentation options:\n\
+   --print                     print Markdown to stdout instead of opening less\n\
+   -o, --output FILE           write Markdown to FILE\n\n\
  rpm deploy options:\n\
    --sshlogin user@host        skip interactive login prompt\n\
    --sshpass PASS              skip interactive password prompt (alias: --shhpass)\n\
-   --bin NAME                  override binary name (default: quick-ui)\n\
+   --bin NAME                  override binary name (default: quick-ui)\n\n\
+ check/dev/rpm options:\n\
    --dry-run                   print commands without running them\n\n\
- Without --sshlogin/--sshpass, do prompts for both. Empty password means SSH key auth.\n\
+ Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\n\
  The RPM is installed with devel-su on the phone (system package install)."
     );
 }
