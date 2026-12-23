@@ -72,7 +72,7 @@ menu main
   (for example `on_volume_changed`, `on_quit_triggered`, `on_features_changed`).
 - Theme colors are exposed as `theme-background`, `theme-foreground`,
   `theme-selected-background`, and `theme-selected-foreground`.
-- Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited)
+- Playground includes a real FPS limit choice (5/15/30/60/120 FPS / Not limited, default 30)
   wired to the backend frame limiter.
 - `$version` in any `.qui` string is replaced at build time with the app
   version (used by the About screen).

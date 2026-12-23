@@ -28,9 +28,9 @@ const SAILFISH_WINDOW_HEIGHT: u32 = 1280;
 const SAILFISH_SCALE_FACTOR: f32 = 3.0;
 /// Raise Slint's 12px default rem enough for comfortable phone reading.
 const SAILFISH_TEXT_SCALE: f32 = 1.25;
-/// Default software frame cap; the UI offers 15/30/60/120 FPS at runtime.
-/// On a 60Hz display vsync still limits presentation.
-const DEFAULT_MAX_FPS: u32 = 120;
+/// Default software frame cap; the UI offers 5/15/30/60/120/Not limited at
+/// runtime. On a 60Hz display vsync still limits presentation.
+const DEFAULT_MAX_FPS: u32 = 30;
 
 const DEFAULT_DARK: bool = true;
 const DESKTOP_REDUCE_MOTION: bool = false;

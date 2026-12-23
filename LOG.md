@@ -338,3 +338,6 @@ cursor-at-end, dots/navigation, and audio is still pending.
   value=4` to Playground and wired `on_fps_limit_changed` to
   `quick_ui_backend::set_max_fps` (Not limited -> None). Initial choice value
   is synchronized from `RuntimeOptions::max_fps`; default remains 120 FPS.
+
+- Default FPS limit changed from 120 to 30 (DEFAULT_MAX_FPS=30 and Playground
+  fps_limit value=2); runtime choices unchanged (5/15/30/60/120/Not limited).
