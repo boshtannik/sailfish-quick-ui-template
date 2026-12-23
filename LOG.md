@@ -453,3 +453,8 @@ cursor-at-end, dots/navigation, and audio is still pending.
   Verified generated bash/zsh/fish completion scripts and interactive tab
   completion for `./do docu<TAB>` -> `documentation` and
   `./do documentation sh<TAB>` -> `show`.
+
+- Handle broken stdout pipes quietly in `./do` output helpers so e.g.
+  `./do completion bash | source` (fish-style pipe misuse in bash) no longer
+  panics with "failed printing to stdout: Broken pipe"; bash users must use
+  `eval "$(./do completion bash)"`.

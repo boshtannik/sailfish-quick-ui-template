@@ -54,7 +54,7 @@ eval "$(./do completion bash)"
 # Zsh (after compinit; run from this repo)
 eval "$(./do completion zsh)"
 
-# Fish
+# Fish (pipe syntax is for fish; in bash use eval above, not "| source")
 ./do completion fish | source
 ```
 

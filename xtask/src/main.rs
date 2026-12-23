@@ -112,6 +112,14 @@ fn option_spec(args: &[String], spec: &cli::OptionSpec) -> Option<String> {
     option(args, &names)
 }
 
+fn print_stdout(text: &str) -> Result<(), String> {
+    match io::stdout().write_all(text.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(format!("write stdout: {error}")),
+    }
+}
+
 fn prompt(label: &str, hidden: bool, default: Option<&str>) -> String {
     if hidden {
         let _ = Command::new("stty").arg("-echo").status();
@@ -267,16 +275,16 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
     Ok(())
 }
 
-fn documentation_help() {
-    print!("{}", cli::render_documentation_help());
+fn documentation_help() -> Result<(), String> {
+    print_stdout(&cli::render_documentation_help())
 }
 
-fn rpm_help() {
-    print!("{}", cli::render_rpm_help());
+fn rpm_help() -> Result<(), String> {
+    print_stdout(&cli::render_rpm_help())
 }
 
-fn completion_help() {
-    print!("{}", cli::render_completion_help());
+fn completion_help() -> Result<(), String> {
+    print_stdout(&cli::render_completion_help())
 }
 
 fn documentation_show(args: &[String]) -> Result<(), String> {
@@ -287,8 +295,7 @@ fn documentation_show(args: &[String]) -> Result<(), String> {
     }
     let docs = quick_ui_compiler::render_markdown_documentation();
     if !io::stdout().is_terminal() {
-        print!("{docs}");
-        return Ok(());
+        return print_stdout(&docs);
     }
     let terminal_docs = quick_ui_compiler::render_terminal_documentation();
     let path = target_dir().join("qui-documentation.ansi");
@@ -298,10 +305,7 @@ fn documentation_show(args: &[String]) -> Result<(), String> {
     fs::write(&path, terminal_docs.as_bytes()).map_err(|e| format!("write {}: {e}", path.display()))?;
     match Command::new("less").arg("-R").arg(&path).status() {
         Ok(_) => Ok(()),
-        Err(_) => {
-            print!("{terminal_docs}");
-            Ok(())
-        }
+        Err(_) => print_stdout(&terminal_docs),
     }
 }
 
@@ -332,17 +336,13 @@ fn documentation_file(args: &[String]) -> Result<(), String> {
 
 fn dispatch_documentation(args: &[String]) -> Result<(), String> {
     let Some(sub) = args.first() else {
-        documentation_help();
-        return Ok(());
+        return documentation_help();
     };
     let subrest = &args[1..];
     match sub.as_str() {
         "show" => documentation_show(subrest),
         "file" => documentation_file(subrest),
-        "help" | "--help" | "-h" => {
-            documentation_help();
-            Ok(())
-        }
+        "help" | "--help" | "-h" => documentation_help(),
         other => Err(format!(
             "unknown documentation subcommand {other:?}; use 'do documentation help'"
         )),
@@ -491,15 +491,14 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
     Ok(out)
 }
 
-fn help() {
-    print!("{}", cli::render_help());
+fn help() -> Result<(), String> {
+    print_stdout(&cli::render_help())
 }
 
 fn main_run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some((first, rest)) = args.split_first() else {
-        help();
-        return Ok(());
+        return help();
     };
     if first == "help"
         || first == "--help"
@@ -507,8 +506,7 @@ fn main_run() -> Result<(), String> {
         || has(rest, "--help")
         || has(rest, "-h")
     {
-        help();
-        return Ok(());
+        return help();
     }
     let cmd = first.as_str();
     let m = Manifest::load()?;
@@ -537,18 +535,13 @@ fn main_run() -> Result<(), String> {
         "documentation" => dispatch_documentation(rest),
         "completion" => {
             let Some(shell) = rest.first() else {
-                completion_help();
-                return Ok(());
+                return completion_help();
             };
             match shell.as_str() {
-                "help" | "--help" | "-h" => {
-                    completion_help();
-                    Ok(())
-                }
+                "help" | "--help" | "-h" => completion_help(),
                 shell => {
                     let script = completion::render(shell)?;
-                    print!("{script}");
-                    Ok(())
+                    print_stdout(&script)
                 }
             }
         }
@@ -564,8 +557,7 @@ fn main_run() -> Result<(), String> {
         }
         "rpm" => {
             let Some(sub) = rest.first() else {
-                rpm_help();
-                return Ok(());
+                return rpm_help();
             };
             let subrest = &rest[1..];
             match sub.as_str() {
@@ -577,10 +569,7 @@ fn main_run() -> Result<(), String> {
                     let rpm_path = rpm_build(subrest, &m, dry)?;
                     rpm_deploy(subrest, &m, &rpm_path, dry)
                 }
-                "help" | "--help" | "-h" => {
-                    rpm_help();
-                    Ok(())
-                }
+                "help" | "--help" | "-h" => rpm_help(),
                 other => Err(format!(
                     "unknown rpm subcommand {other:?}; use 'do rpm help'"
                 )),
