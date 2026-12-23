@@ -78,6 +78,7 @@ pub(crate) struct ComponentSpec {
     pub keyword: String,
     pub summary: String,
     pub fields: Vec<FieldSpec>,
+    pub accelerated_adjustment: bool,
 }
 
 impl ComponentSpec {
@@ -132,6 +133,7 @@ fn parse_components_source(source: &str) -> Vec<ComponentSpec> {
                     keyword: name.to_ascii_lowercase(),
                     summary,
                     fields,
+                    accelerated_adjustment: false,
                 });
             }
             pending_doc.clear();
@@ -169,6 +171,16 @@ fn parse_components_source(source: &str) -> Vec<ComponentSpec> {
                 optional,
                 description,
             });
+        }
+    }
+    for raw_line in source.lines() {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("impl AcceleratedAdjustment for ") {
+            let name = rest.split_whitespace().next().unwrap_or("");
+            let keyword = name.to_ascii_lowercase();
+            if let Some(component) = components.iter_mut().find(|component| component.keyword == keyword) {
+                component.accelerated_adjustment = true;
+            }
         }
     }
     components
@@ -210,5 +222,11 @@ mod tests {
             choice.mandatory_fields().map(|f| f.name.as_str()).collect::<Vec<_>>(),
             ["id", "label", "options"]
         );
+        for keyword in ["time", "date", "color"] {
+            assert!(component(keyword).unwrap().accelerated_adjustment, "{keyword}");
+        }
+        for keyword in ["slider", "choice", "multi", "input"] {
+            assert!(!component(keyword).unwrap().accelerated_adjustment, "{keyword}");
+        }
     }
 }

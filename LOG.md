@@ -401,3 +401,11 @@ cursor-at-end, dots/navigation, and audio is still pending.
   or close) and scale the step through 1x, 2x, 4x, 8x, 16x, 32x thresholds
   stored in `QuickUiMetrics`. Applied to time, date and color pickers; verified
   color red 58 -> 94 after 10 held ups, then direction change 93.
+
+- Added calm-mode return to accelerated pickers: shared `picker-accelerated-step`
+  checks `animation-tick()` against `QuickUiMetrics.picker-calm-timeout` (350 ms);
+  a pause resets the repeat streak so the next adjustment is 1×.
+- Introduced the `AcceleratedAdjustment` marker trait in `component_types.rs`
+  and implemented it for `Time`, `Date`, `Color` in `components.rs`; metadata
+  extracts the trait implementations and generated docs automatically include
+  the acceleration/calm behavior for those components (not for slider/choice/etc).

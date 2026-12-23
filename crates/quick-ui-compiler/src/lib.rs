@@ -1028,6 +1028,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("    property <bool> slider-editing: false;\n");
     out.push_str("    property <int> picker-repeat-dir: 0;\n");
     out.push_str("    property <int> picker-repeat-count: 0;\n");
+    out.push_str("    property <duration> picker-last-adjust: 0ms;\n");
     for item in &menu.items {
         match item.kind {
             ItemKind::Choice { .. } | ItemKind::Multi { .. } => {
@@ -1080,11 +1081,14 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("            return 28;\n        }\n");
     out.push_str("        if (month == 4 || month == 6 || month == 9 || month == 11) { return 30; }\n");
     out.push_str("        return 31;\n    }\n\n");
-    out.push_str("    function picker-reset-repeat() {\n        root.picker-repeat-dir = 0;\n        root.picker-repeat-count = 0;\n    }\n\n");
+    out.push_str("    function picker-reset-repeat() {\n        root.picker-repeat-dir = 0;\n        root.picker-repeat-count = 0;\n        root.picker-last-adjust = 0ms;\n    }\n\n");
     out.push_str("    function picker-accelerated-step(delta: int) -> int {\n");
     out.push_str("        if (delta == 0) { return 0; }\n");
+    out.push_str("        let now = animation-tick();\n");
     out.push_str("        let dir = delta > 0 ? 1 : -1;\n");
-    out.push_str("        if (root.picker-repeat-dir == dir) { root.picker-repeat-count = root.picker-repeat-count + 1; } else { root.picker-repeat-dir = dir; root.picker-repeat-count = 1; }\n");
+    out.push_str("        let rapid = root.picker-repeat-dir == dir && now >= root.picker-last-adjust && now - root.picker-last-adjust <= QuickUiMetrics.picker-calm-timeout;\n");
+    out.push_str("        if (rapid) { root.picker-repeat-count = root.picker-repeat-count + 1; } else { root.picker-repeat-dir = dir; root.picker-repeat-count = 1; }\n");
+    out.push_str("        root.picker-last-adjust = now;\n");
     out.push_str("        let count = root.picker-repeat-count;\n");
     out.push_str("        if (count >= QuickUiMetrics.picker-accel-32-at) { return delta * 32; }\n");
     out.push_str("        if (count >= QuickUiMetrics.picker-accel-16-at) { return delta * 16; }\n");

@@ -104,7 +104,8 @@ under `ui/screens/parts/`, then wire typed callbacks in `src/main.rs`.
   selection, sliders, toggles, single/multi choice pickers, single-line,
   multi-line and numeric inputs with `underlined`, `bordered` or `none` styles
   and `max-length` limits, plus progress, time, date and color pickers. Rapid
-  repeated time/date/color adjustments accelerate for long ranges.
+  repeated time/date/color adjustments accelerate for long ranges, and pausing
+  briefly returns to calm 1× precision.
 - **Built-in feedback** — generated WAV sounds (select / good action / bad action
   / error) and configurable Sailfish vibration with weak/normal/strong strength.
 - **GPU rendering, no Sailfish SDK** — SDL2 + FemtoVG on Sailfish and PC; the

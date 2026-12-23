@@ -17,3 +17,7 @@ pub struct DateIso;
 pub struct ColorHex;
 pub struct UnitText;
 pub struct DigitText;
+
+/// Marker trait for components whose focused value adjustment accelerates on
+/// rapid repeated changes and returns to calm 1x precision after a short pause.
+pub trait AcceleratedAdjustment {}

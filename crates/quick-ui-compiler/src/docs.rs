@@ -188,6 +188,9 @@ pub fn render_markdown_documentation() -> String {
     out.push_str("## Component details\n\n");
     for spec in components() {
         out.push_str(&format!("### Component `{}`\n\n{}\n\n", spec.keyword, spec.summary));
+        if spec.accelerated_adjustment {
+            out.push_str("Rapid repeated adjustments accelerate; pausing briefly returns to calm 1× precision.\n\n");
+        }
         out.push_str(&format!("**Syntax**\n\n```text\n{}\n```\n\n", component_syntax(spec)));
         out.push_str("**Mandatory parameters**\n\n");
         out.push_str("| Parameter | Type | Description |\n|---|---|---|\n");
@@ -340,6 +343,9 @@ pub fn render_terminal_documentation() -> String {
             spec.keyword
         ));
         write_wrapped(&mut out, &spec.summary, "  ", false);
+        if spec.accelerated_adjustment {
+            write_wrapped(&mut out, "Rapid repeated adjustments accelerate; pausing briefly returns to calm 1x precision.", "  ", false);
+        }
         out.push('\n');
         out.push_str(&format!("{ANSI_BOLD}Syntax{ANSI_RESET}\n"));
         out.push_str(&format!("  {ANSI_CYAN}{}{ANSI_RESET}\n\n", component_syntax(spec)));
