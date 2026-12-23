@@ -39,7 +39,9 @@ installs it explicitly with `devel-su`; no questions are asked when
 
 ### Shell completion
 
-Tab completion for `./do` commands, subcommands and options:
+Tab completion for `./do` commands, subcommands and options is generated on
+demand from the single CLI definition in `xtask/src/cli.rs` (the same tree that
+generates `./do help`), so there are no hand-maintained shell scripts to update:
 
 ```sh
 # Bash (add to ~/.bashrc)

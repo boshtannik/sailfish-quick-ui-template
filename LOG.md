@@ -416,3 +416,15 @@ cursor-at-end, dots/navigation, and audio is still pending.
   `qui documentation|help`, `rpm build|deploy`, options and backend values.
 - Added `./do completion [bash|zsh|fish]` to print the completion script and
   documented how to source it in the README.
+
+## 2026-12-23 — completions generated from a single CLI definition
+
+- Added `xtask/src/cli.rs` with declarative CLI command/subcommand/option/
+  argument data (help descriptions, aliases, value kinds).
+- Added `xtask/src/completion.rs` to generate bash, zsh and fish completion
+  scripts from that tree at runtime (`./do completion <shell>`).
+- Generated `./do help`, `./do qui help` and all completion scripts from the
+  same definition; removed the hand-written `completions/do.{bash,zsh,fish}`
+  files so commands/options only need updating in `cli.rs` (plus dispatch).
+- Dispatch option parsing now uses the option names/aliases from the same
+  option specs; added xtask unit tests covering help and all generated shells.

@@ -4,6 +4,9 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod cli;
+mod completion;
+
 const DEFAULT_LOGIN: &str = "defaultuser@172.28.172.1";
 const ICON_SIZES: [&str; 4] = ["86x86", "108x108", "128x128", "172x172"];
 
@@ -104,6 +107,11 @@ fn has(args: &[String], name: &str) -> bool {
     args.iter().any(|a| a == name)
 }
 
+fn option_spec(args: &[String], spec: &cli::OptionSpec) -> Option<String> {
+    let names = spec.names();
+    option(args, &names)
+}
+
 fn prompt(label: &str, hidden: bool, default: Option<&str>) -> String {
     if hidden {
         let _ = Command::new("stty").arg("-echo").status();
@@ -176,13 +184,13 @@ fn scp_command(login: &str, password: Option<&str>, local: &Path, remote_dir: &s
 }
 
 fn credentials(args: &[String], m: &Manifest) -> Result<(String, Option<String>), String> {
-    let login = option(args, &["--sshlogin", "--ssh-login"])
+    let login = option_spec(args, &cli::SSHLOGIN)
         .unwrap_or_else(|| prompt("SSH login", false, Some(&m.login)));
     if !login.contains('@') {
         return Err(format!("sshlogin must be user@host, got {login:?}"));
     }
 
-    let password = if let Some(pass) = option(args, &["--sshpass", "--ssh-password", "--shhpass"]) {
+    let password = if let Some(pass) = option_spec(args, &cli::SSHPASS) {
         eprintln!("warning: a password on the command line is visible to other local users");
         Some(pass)
     } else {
@@ -260,20 +268,12 @@ fn rpm_deploy(args: &[String], m: &Manifest, rpm_path: &Path, dry: bool) -> Resu
 }
 
 fn qui_help() {
-    println!(
-        "usage: do qui <command> [options]\n\n\
- commands:\n\
-   documentation [opts]        generate the .qui component reference and open it\n\n\
- documentation options:\n\
-   --print                     print Markdown to stdout\n\
-   -o, --output FILE           write Markdown to FILE\n\n\
- On a terminal the documentation is ANSI-formatted and paged with less -R."
-    );
+    print!("{}", cli::render_qui_help());
 }
 
 fn qui_documentation(args: &[String]) -> Result<(), String> {
     let docs = quick_ui_compiler::render_markdown_documentation();
-    if let Some(output) = option(args, &["--output", "-o"]) {
+    if let Some(output) = option_spec(args, &cli::OUTPUT) {
         let path = PathBuf::from(output);
         if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
             fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
@@ -282,7 +282,7 @@ fn qui_documentation(args: &[String]) -> Result<(), String> {
         println!("{}", path.display());
         return Ok(());
     }
-    if has(args, "--print") || !io::stdout().is_terminal() {
+    if has(args, cli::PRINT.long) || !io::stdout().is_terminal() {
         print!("{docs}");
         return Ok(());
     }
@@ -309,7 +309,7 @@ fn default_desktop(m: &Manifest, bin: &str) -> String {
 }
 
 fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String> {
-    let bin = option(args, &["--bin"]).unwrap_or_else(|| m.bin.clone());
+    let bin = option_spec(args, &cli::BIN).unwrap_or_else(|| m.bin.clone());
     cargo(
         &project_root(),
         &["build", "--release", "--target", &m.target, "--bin", &bin],
@@ -444,27 +444,7 @@ fn rpm_build(args: &[String], m: &Manifest, dry: bool) -> Result<PathBuf, String
 }
 
 fn help() {
-    println!(
-        "usage: do <command> [options]\n\n\
- commands:\n\
-   check                       backend/compiler tests and workspace static checks\n\
-   dev [--backend NAME]        build + run the app on PC (sdl2 default)\n\
-   qui documentation [opts]    generate the .qui component reference and open it\n\
-   rpm build [--bin NAME]      build aarch64 RPM (no official SDK)\n\
-   rpm deploy [opts]           build RPM, copy to phone, install via devel-su/rpm\n\
-   completion [bash|zsh|fish]  print shell completion script (default bash)\n\n\
- qui documentation options:\n\
-   --print                     print Markdown to stdout instead of terminal view\n\
-   -o, --output FILE           write Markdown to FILE\n\n\
- rpm deploy options:\n\
-   --sshlogin user@host        skip interactive login prompt\n\
-   --sshpass PASS              skip interactive password prompt (alias: --shhpass)\n\
-   --bin NAME                  override binary name (default: quick-ui)\n\n\
- check/dev/rpm options:\n\
-   --dry-run                   print commands without running them\n\n\
- Without --sshlogin/--sshpass, deploy prompts for both. Empty password means SSH key auth.\n\
- The RPM is installed with devel-su on the phone (system package install)."
-    );
+    print!("{}", cli::render_help());
 }
 
 fn main_run() -> Result<(), String> {
@@ -484,7 +464,7 @@ fn main_run() -> Result<(), String> {
     }
     let cmd = first.as_str();
     let m = Manifest::load()?;
-    let dry = has(rest, "--dry-run");
+    let dry = has(rest, cli::DRY_RUN.long);
     match cmd {
         "check" => {
             cargo(
@@ -525,22 +505,13 @@ fn main_run() -> Result<(), String> {
         }
         "completion" => {
             let shell = rest.first().map(String::as_str).unwrap_or("bash");
-            let script = match shell {
-                "bash" => include_str!("../../completions/do.bash"),
-                "zsh" => include_str!("../../completions/do.zsh"),
-                "fish" => include_str!("../../completions/do.fish"),
-                other => {
-                    return Err(format!(
-                        "unsupported shell {other:?}; use bash, zsh, or fish"
-                    ))
-                }
-            };
+            let script = completion::render(shell)?;
             print!("{script}");
             Ok(())
         }
         "dev" => {
-            let backend = option(rest, &["--backend"]).unwrap_or_else(|| m.desktop_backend.clone());
-            let bin = option(rest, &["--bin"]).unwrap_or_else(|| m.bin.clone());
+            let backend = option_spec(rest, &cli::BACKEND).unwrap_or_else(|| m.desktop_backend.clone());
+            let bin = option_spec(rest, &cli::BIN).unwrap_or_else(|| m.bin.clone());
             match backend.as_str() {
                 "sdl2" | "sdl" | "native" => {
                     cargo(&project_root(), &["run", "--bin", &bin], None, dry)
