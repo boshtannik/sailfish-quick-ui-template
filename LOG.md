@@ -393,3 +393,11 @@ cursor-at-end, dots/navigation, and audio is still pending.
 - Added vim navigation keys for PC: `j`/`k` = down/up select, `l` = right /
   good/activate, `h` = left / bad/cancel. Typing in text inputs still works
   because key-focus rejects while editing.
+
+## 2026-12-23 — accelerated time/date/color picker adjustment
+
+- Added picker repeat acceleration: consecutive adjustments in the same
+  direction build a repeat streak (resets on opposite direction, field switch
+  or close) and scale the step through 1x, 2x, 4x, 8x, 16x, 32x thresholds
+  stored in `QuickUiMetrics`. Applied to time, date and color pickers; verified
+  color red 58 -> 94 after 10 held ups, then direction change 93.

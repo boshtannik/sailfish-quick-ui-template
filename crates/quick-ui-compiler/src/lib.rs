@@ -1026,6 +1026,8 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("    callback menu-sound(sound: QuickUiSound);\n\n");
     out.push_str("    property <bool> editing: false;\n");
     out.push_str("    property <bool> slider-editing: false;\n");
+    out.push_str("    property <int> picker-repeat-dir: 0;\n");
+    out.push_str("    property <int> picker-repeat-count: 0;\n");
     for item in &menu.items {
         match item.kind {
             ItemKind::Choice { .. } | ItemKind::Multi { .. } => {
@@ -1078,6 +1080,18 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
     out.push_str("            return 28;\n        }\n");
     out.push_str("        if (month == 4 || month == 6 || month == 9 || month == 11) { return 30; }\n");
     out.push_str("        return 31;\n    }\n\n");
+    out.push_str("    function picker-reset-repeat() {\n        root.picker-repeat-dir = 0;\n        root.picker-repeat-count = 0;\n    }\n\n");
+    out.push_str("    function picker-accelerated-step(delta: int) -> int {\n");
+    out.push_str("        if (delta == 0) { return 0; }\n");
+    out.push_str("        let dir = delta > 0 ? 1 : -1;\n");
+    out.push_str("        if (root.picker-repeat-dir == dir) { root.picker-repeat-count = root.picker-repeat-count + 1; } else { root.picker-repeat-dir = dir; root.picker-repeat-count = 1; }\n");
+    out.push_str("        let count = root.picker-repeat-count;\n");
+    out.push_str("        if (count >= QuickUiMetrics.picker-accel-32-at) { return delta * 32; }\n");
+    out.push_str("        if (count >= QuickUiMetrics.picker-accel-16-at) { return delta * 16; }\n");
+    out.push_str("        if (count >= QuickUiMetrics.picker-accel-8-at) { return delta * 8; }\n");
+    out.push_str("        if (count >= QuickUiMetrics.picker-accel-4-at) { return delta * 4; }\n");
+    out.push_str("        if (count >= QuickUiMetrics.picker-accel-2-at) { return delta * 2; }\n");
+    out.push_str("        return delta;\n    }\n\n");
 
     // Current selected value text for choice/multi/time/date/color rows.
     for item in &menu.items {
@@ -1147,6 +1161,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
             out.push_str(&format!("        root.chooser-open-{} = false;\n", item.id));
         }
     }
+    out.push_str("        root.picker-reset-repeat();\n");
     out.push_str("    }\n\n");
 
     // Selection navigation / slider adjustment / chooser navigation.
@@ -1172,19 +1187,19 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
         match &item.kind {
             ItemKind::Time { .. } => {
                 out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = Math.mod(root.{id}_hour - delta + 24, 24);\n                root.{id}_hour = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }} else {{\n                let next = Math.mod(root.{id}_minute - delta + 60, 60);\n                root.{id}_minute = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }}\n            if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            return;\n        }}\n",
+                    "        if (root.chooser-open-{id}) {{\n            let step = root.picker-accelerated-step(delta);\n            if (root.chooser-field-{id} == 0) {{\n                let next = Math.mod(Math.mod(root.{id}_hour - step, 24) + 24, 24);\n                root.{id}_hour = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }} else {{\n                let next = Math.mod(Math.mod(root.{id}_minute - step, 60) + 60, 60);\n                root.{id}_minute = next;\n                root.{id}_changed(root.{id}_hour, root.{id}_minute);\n            }}\n            if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            return;\n        }}\n",
                     id = item.id
                 ));
             }
             ItemKind::Date { .. } => {
                 out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_year - delta, {MIN_YEAR}, {MAX_YEAR});\n                if (next != root.{id}_year) {{\n                    root.{id}_year = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_month - delta, 1, 12);\n                if (next != root.{id}_month) {{\n                    root.{id}_month = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n            let next = clamp(root.{id}_day - delta, 1, limit);\n            if (next != root.{id}_day) {{\n                root.{id}_day = next;\n                root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
+                    "        if (root.chooser-open-{id}) {{\n            let step = root.picker-accelerated-step(delta);\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_year - step, {MIN_YEAR}, {MAX_YEAR});\n                if (next != root.{id}_year) {{\n                    root.{id}_year = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_month - step, 1, 12);\n                if (next != root.{id}_month) {{\n                    root.{id}_month = next;\n                    let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n                    if (root.{id}_day > limit) {{ root.{id}_day = limit; }}\n                    root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                    if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n                }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let limit = root.days-in-month(root.{id}_year, root.{id}_month);\n            let next = clamp(root.{id}_day - step, 1, limit);\n            if (next != root.{id}_day) {{\n                root.{id}_day = next;\n                root.{id}_changed(root.{id}_year, root.{id}_month, root.{id}_day);\n                if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }}\n            }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
                     id = item.id, MIN_YEAR = MIN_YEAR, MAX_YEAR = MAX_YEAR
                 ));
             }
             ItemKind::Color { .. } => {
                 out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_red - delta, 0, 255);\n                if (next != root.{id}_red) {{ root.{id}_red = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_green - delta, 0, 255);\n                if (next != root.{id}_green) {{ root.{id}_green = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let next = clamp(root.{id}_blue - delta, 0, 255);\n            if (next != root.{id}_blue) {{ root.{id}_blue = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
+                    "        if (root.chooser-open-{id}) {{\n            let step = root.picker-accelerated-step(delta);\n            if (root.chooser-field-{id} == 0) {{\n                let next = clamp(root.{id}_red - step, 0, 255);\n                if (next != root.{id}_red) {{ root.{id}_red = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            if (root.chooser-field-{id} == 1) {{\n                let next = clamp(root.{id}_green - step, 0, 255);\n                if (next != root.{id}_green) {{ root.{id}_green = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n                return;\n            }}\n            let next = clamp(root.{id}_blue - step, 0, 255);\n            if (next != root.{id}_blue) {{ root.{id}_blue = next; root.{id}_changed(root.{id}_red, root.{id}_green, root.{id}_blue); if (delta < 0) {{ root.menu-sound({SOUND_GOOD}); }} else {{ root.menu-sound({SOUND_BAD}); }} }} else {{ root.menu-sound({SOUND_ERROR}); }}\n            return;\n        }}\n",
                     id = item.id
                 ));
             }
@@ -1256,13 +1271,13 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
         match &item.kind {
             ItemKind::Time { .. } => {
                 out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 2);\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 2);\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
                     id = item.id
                 ));
             }
             ItemKind::Date { .. } | ItemKind::Color { .. } => {
                 out.push_str(&format!(
-                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 3);\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    "        if (root.chooser-open-{id}) {{\n            root.chooser-field-{id} = Math.mod(root.chooser-field-{id} + 1, 3);\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
                     id = item.id
                 ));
             }
@@ -1316,7 +1331,7 @@ fn generate_menu_component(out: &mut String, menu: &Menu) {
             }
             ItemKind::Time { .. } | ItemKind::Date { .. } | ItemKind::Color { .. } => {
                 out.push_str(&format!(
-                    "        if (root.selected == {ordinal}) {{\n            root.chooser-open-{id} = true;\n            root.chooser-field-{id} = 0;\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
+                    "        if (root.selected == {ordinal}) {{\n            root.chooser-open-{id} = true;\n            root.chooser-field-{id} = 0;\n            root.picker-reset-repeat();\n            root.menu-sound({SOUND_GOOD});\n            return;\n        }}\n",
                     id = item.id
                 ));
             }
