@@ -461,3 +461,18 @@ cursor-at-end, dots/navigation, and audio is still pending.
 
 - Clarified completion activation help/README: bash/zsh use `eval "$(./do
   completion bash|zsh)"` (or bash `source <(...)`); `| source` is fish syntax.
+
+## 2026-12-23 — ./do completion <shell> enable/disable/status
+
+- Added completion installer actions for bash, zsh and fish:
+  `./do completion <shell> enable|disable|status`.
+- Enable writes a generated script snapshot to
+  `$XDG_DATA_HOME/quick-ui/completions/do.<shell>` and adds a marker-delimited
+  `source '...'` block to `~/.bashrc`, `${ZDOTDIR:-$HOME}/.zshrc`, or
+  `$XDG_CONFIG_HOME/fish/config.fish`; disable removes both; status reports
+  enabled/outdated/disabled. Idempotent and re-enable refreshes snapshots.
+- Generalized positional argument completion to multiple arguments with fish
+  `__fish_is_nth_token` indexing, so `completion <shell> <action>` completes
+  shell names and then enable/disable/status; bash helper now clears COMPREPLY.
+- Verified enable/status/disable in temp HOME for all shells and sourced the
+  generated bash/zsh/fish scripts; tests pass.

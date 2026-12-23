@@ -45,18 +45,29 @@ installs it explicitly with `devel-su`; no questions are asked when
 Tab completion for `./do` commands, subcommands and options is generated on
 demand from the single CLI definition in `xtask/src/cli.rs` (the same tree that
 generates `./do help`), so there are no hand-maintained shell scripts to update.
-`./do completion` prints help for the completion command:
+`./do completion` prints help for the completion command.
+
+Enable completion persistently for your shell (idempotent; writes a generated
+script under `$XDG_DATA_HOME/quick-ui/completions/` and a managed `source` block
+in `~/.bashrc`, `~/.zshrc`, or `~/.config/fish/config.fish`):
 
 ```sh
-# Bash (run from this repo; after pulling changes, re-run it in existing shells)
-eval "$(./do completion bash)"     # not "| source" — that is fish syntax
-source <(./do completion bash)     # equivalent bash alternative
+./do completion bash enable
+./do completion zsh enable
+./do completion fish enable
 
-# Zsh (after compinit; run from this repo)
-eval "$(./do completion zsh)"
+./do completion bash status   # enabled / outdated / disabled
+./do completion bash disable  # remove script + source block
+```
 
-# Fish (pipe syntax is for fish; in bash use eval above, not "| source")
-./do completion fish | source
+Then open a new shell or `source` the updated rc file. After pulling changes to
+the `do` CLI, re-run `enable` (or check `status`) to refresh the generated script.
+Manual, non-persistent activation is still available:
+
+```sh
+eval "$(./do completion bash)"     # bash (not "| source" — that is fish syntax)
+eval "$(./do completion zsh)"      # zsh (after compinit)
+./do completion fish | source      # fish
 ```
 
 Bare section commands print their own help: `./do documentation`, `./do rpm`,

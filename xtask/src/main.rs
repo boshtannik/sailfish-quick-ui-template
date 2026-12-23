@@ -6,6 +6,7 @@ use std::process::{Command, ExitCode};
 
 mod cli;
 mod completion;
+mod completion_install;
 
 const DEFAULT_LOGIN: &str = "defaultuser@172.28.172.1";
 const ICON_SIZES: [&str; 4] = ["86x86", "108x108", "128x128", "172x172"];
@@ -287,6 +288,45 @@ fn completion_help() -> Result<(), String> {
     print_stdout(&cli::render_completion_help())
 }
 
+fn dispatch_completion(args: &[String]) -> Result<(), String> {
+    let Some(first) = args.first() else {
+        return completion_help();
+    };
+    if matches!(first.as_str(), "help" | "--help" | "-h") {
+        return completion_help();
+    }
+    let shell = first.as_str();
+    if !cli::SHELLS.contains(&shell) {
+        return Err(format!(
+            "unsupported shell {shell:?}; use {}",
+            cli::SHELLS.join(", ")
+        ));
+    }
+    if let Some(extra) = args.get(2) {
+        return Err(format!(
+            "unexpected argument {extra:?} for completion; use 'do completion help'"
+        ));
+    }
+    match args.get(1).map(String::as_str) {
+        None => print_stdout(&completion::render(shell)?),
+        Some("enable") => {
+            let message = completion_install::enable(shell)?;
+            print_stdout(&format!("{message}\n"))
+        }
+        Some("disable") => {
+            let message = completion_install::disable(shell)?;
+            print_stdout(&format!("{message}\n"))
+        }
+        Some("status") => {
+            let message = completion_install::status(shell)?;
+            print_stdout(&format!("{message}\n"))
+        }
+        Some(other) => Err(format!(
+            "unknown completion action {other:?}; use enable, disable, or status"
+        )),
+    }
+}
+
 fn documentation_show(args: &[String]) -> Result<(), String> {
     if let Some(extra) = args.first() {
         return Err(format!(
@@ -533,18 +573,7 @@ fn main_run() -> Result<(), String> {
             )
         }
         "documentation" => dispatch_documentation(rest),
-        "completion" => {
-            let Some(shell) = rest.first() else {
-                return completion_help();
-            };
-            match shell.as_str() {
-                "help" | "--help" | "-h" => completion_help(),
-                shell => {
-                    let script = completion::render(shell)?;
-                    print_stdout(&script)
-                }
-            }
-        }
+        "completion" => dispatch_completion(rest),
         "dev" => {
             let backend = option_spec(rest, &cli::BACKEND).unwrap_or_else(|| m.desktop_backend.clone());
             let bin = option_spec(rest, &cli::BIN).unwrap_or_else(|| m.bin.clone());

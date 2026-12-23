@@ -159,6 +159,12 @@ const FILE_ARGUMENT: ArgumentSpec = ArgumentSpec {
     help: "Markdown output path (default target/qui-documentation.md)",
 };
 
+const COMPLETION_ACTION_ARGUMENT: ArgumentSpec = ArgumentSpec {
+    name: "action",
+    value: ValueSpec::Choices(&["enable", "disable", "status"]),
+    help: "enable/disable/status checks shell config; omit to print the script",
+};
+
 const CHECK: CommandSpec = CommandSpec {
     name: "check",
     usage: "",
@@ -275,10 +281,10 @@ const RPM: CommandSpec = CommandSpec {
 
 const COMPLETION: CommandSpec = CommandSpec {
     name: "completion",
-    usage: " [bash|zsh|fish]",
-    help: "print shell completion script for bash, zsh, or fish",
+    usage: " [bash|zsh|fish] [action]",
+    help: "print or enable shell completion for bash, zsh, or fish",
     options: &[],
-    arguments: &[SHELL_ARGUMENT],
+    arguments: &[SHELL_ARGUMENT, COMPLETION_ACTION_ARGUMENT],
     subcommands: &[],
     notes: "",
     help_hidden: false,
@@ -422,13 +428,17 @@ pub fn render_rpm_help() -> String {
 
 pub fn render_completion_help() -> String {
     let mut out = String::new();
-    out.push_str("usage: do completion <shell>\n\nshells:\n");
+    out.push_str("usage: do completion <shell> [action]\n\nshells:\n");
     for shell in SHELLS {
         out.push_str(&format!("  {shell:<27}{}\n", shell_description(shell)));
     }
-    out.push_str("\nActivate it:\n");
+    out.push_str("\nactions:\n");
+    out.push_str("  (none)                      print the completion script to stdout\n");
+    out.push_str("  enable                      write completion script and source it from shell rc/config\n");
+    out.push_str("  disable                     remove installed completion and source line\n");
+    out.push_str("  status                      report whether completion is installed/current\n");
+    out.push_str("\nQuick manual activation:\n");
     out.push_str("  Bash:  eval \"$(./do completion bash)\"    (NOT \"| source\" — that is fish syntax)\n");
-    out.push_str("  Bash:  source <(./do completion bash)\n");
     out.push_str("  Zsh:   eval \"$(./do completion zsh)\"\n");
     out.push_str("  Fish:  ./do completion fish | source\n");
     out
