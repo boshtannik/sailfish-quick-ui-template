@@ -476,3 +476,12 @@ cursor-at-end, dots/navigation, and audio is still pending.
   shell names and then enable/disable/status; bash helper now clears COMPREPLY.
 - Verified enable/status/disable in temp HOME for all shells and sourced the
   generated bash/zsh/fish scripts; tests pass.
+
+## 2026-12-23 — v0.5.0 release
+
+- Bumped app/RPM version to 0.5.0.
+- Built `quick-ui-0.5.0-1.aarch64.rpm` (4,295,979 bytes, ~4.1 MB) and
+  `quick-ui-0.5.0-1.src.rpm`; `./do check` passes (13 backend + 11 compiler
+  tests) and `./do rpm build` is warning-free.
+- Published release v0.5.0 with updated notes/assets and removed older v0.4.1
+  and v0.3.0 releases.

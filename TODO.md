@@ -134,8 +134,8 @@ Status: `[x]` done, `[ ]` pending, `[~]` partially done.
   build; tests in `crates/quick-ui-compiler`.
 - [ ] Port the compiler target from Slint codegen to the own framework's codegen
   and update tests accordingly.
-- [x] README / publishing setup for the template; published as `v0.3.0`
-  "Qui example" release (previous v0.2.0 removed).
+- [x] README / publishing setup for the template; latest published release
+  is `v0.5.0` "Qui example" (older releases removed).
 
 ## Verification checklist
 
