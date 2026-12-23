@@ -428,3 +428,7 @@ cursor-at-end, dots/navigation, and audio is still pending.
   files so commands/options only need updating in `cli.rs` (plus dispatch).
 - Dispatch option parsing now uses the option names/aliases from the same
   option specs; added xtask unit tests covering help and all generated shells.
+
+- Simplified generated `./do help` / `./do qui help` back to the concise flat
+  command list and compact option groups while still deriving command names,
+  usages, option labels/descriptions and notes from `xtask/src/cli.rs`.

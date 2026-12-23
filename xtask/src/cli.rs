@@ -60,12 +60,38 @@ pub struct ArgumentSpec {
 #[derive(Clone, Copy, Debug)]
 pub struct CommandSpec {
     pub name: &'static str,
+    pub usage: &'static str,
     pub help: &'static str,
     pub options: &'static [OptionSpec],
     pub arguments: &'static [ArgumentSpec],
     pub subcommands: &'static [CommandSpec],
     pub notes: &'static str,
 }
+
+#[derive(Clone, Copy)]
+pub struct HelpOptionGroup {
+    pub label: &'static str,
+    pub options: &'static [OptionSpec],
+}
+
+const HELP_GROUPS: &[HelpOptionGroup] = &[
+    HelpOptionGroup {
+        label: "qui documentation options",
+        options: &[PRINT, OUTPUT],
+    },
+    HelpOptionGroup {
+        label: "dev options",
+        options: &[BACKEND],
+    },
+    HelpOptionGroup {
+        label: "rpm deploy options",
+        options: &[SSHLOGIN, SSHPASS, BIN],
+    },
+    HelpOptionGroup {
+        label: "check/dev/rpm options",
+        options: &[DRY_RUN],
+    },
+];
 
 pub const DRY_RUN: OptionSpec = OptionSpec {
     long: "--dry-run",
@@ -138,6 +164,7 @@ const SHELL_ARGUMENT: ArgumentSpec = ArgumentSpec {
 
 const CHECK: CommandSpec = CommandSpec {
     name: "check",
+    usage: "",
     help: "backend/compiler tests and workspace static checks",
     options: &[DRY_RUN],
     arguments: &[],
@@ -147,6 +174,7 @@ const CHECK: CommandSpec = CommandSpec {
 
 const DEV: CommandSpec = CommandSpec {
     name: "dev",
+    usage: " [--backend NAME]",
     help: "build + run the app on PC (sdl2 default)",
     options: &[BACKEND, BIN, DRY_RUN],
     arguments: &[],
@@ -156,6 +184,7 @@ const DEV: CommandSpec = CommandSpec {
 
 const DOCUMENTATION: CommandSpec = CommandSpec {
     name: "documentation",
+    usage: " [opts]",
     help: "generate the .qui component reference and open it",
     options: &[PRINT, OUTPUT],
     arguments: &[],
@@ -165,6 +194,7 @@ const DOCUMENTATION: CommandSpec = CommandSpec {
 
 const QUI_HELP: CommandSpec = CommandSpec {
     name: "help",
+    usage: "",
     help: "show qui help",
     options: &[],
     arguments: &[],
@@ -174,6 +204,7 @@ const QUI_HELP: CommandSpec = CommandSpec {
 
 const QUI: CommandSpec = CommandSpec {
     name: "qui",
+    usage: "",
     help: ".qui component documentation",
     options: &[],
     arguments: &[],
@@ -183,6 +214,7 @@ const QUI: CommandSpec = CommandSpec {
 
 const RPM_BUILD: CommandSpec = CommandSpec {
     name: "build",
+    usage: " [--bin NAME]",
     help: "build aarch64 RPM (no official SDK)",
     options: &[BIN, DRY_RUN],
     arguments: &[],
@@ -192,6 +224,7 @@ const RPM_BUILD: CommandSpec = CommandSpec {
 
 const RPM_DEPLOY: CommandSpec = CommandSpec {
     name: "deploy",
+    usage: " [opts]",
     help: "build RPM, copy to phone, install via devel-su/rpm",
     options: &[SSHLOGIN, SSHPASS, BIN, DRY_RUN],
     arguments: &[],
@@ -201,6 +234,7 @@ const RPM_DEPLOY: CommandSpec = CommandSpec {
 
 const RPM: CommandSpec = CommandSpec {
     name: "rpm",
+    usage: "",
     help: "build or deploy an aarch64 RPM",
     options: &[],
     arguments: &[],
@@ -210,6 +244,7 @@ const RPM: CommandSpec = CommandSpec {
 
 const COMPLETION: CommandSpec = CommandSpec {
     name: "completion",
+    usage: " [bash|zsh|fish]",
     help: "print shell completion script (default bash)",
     options: &[],
     arguments: &[SHELL_ARGUMENT],
@@ -219,6 +254,7 @@ const COMPLETION: CommandSpec = CommandSpec {
 
 const HELP: CommandSpec = CommandSpec {
     name: "help",
+    usage: "",
     help: "show help",
     options: &[],
     arguments: &[],
@@ -228,6 +264,7 @@ const HELP: CommandSpec = CommandSpec {
 
 pub const ROOT: CommandSpec = CommandSpec {
     name: "do",
+    usage: "",
     help: "Quick UI project tool",
     options: &[],
     arguments: &[],
@@ -291,66 +328,43 @@ pub fn contexts() -> Vec<Context> {
     out
 }
 
-fn command_synopsis(command: &CommandSpec) -> String {
-    let mut synopsis = command.name.to_string();
-    if let Some(argument) = command.arguments.first() {
-        synopsis.push_str(&format!(" [{}]", argument.choices.join("|")));
-    }
-    if !command.options.is_empty() {
-        synopsis.push_str(" [options]");
-    } else if !command.subcommands.is_empty() {
-        synopsis.push_str(" <command>");
-    }
-    synopsis
-}
-
-fn collect_command_lines(
-    command: &CommandSpec,
-    indent: usize,
-    out: &mut Vec<(usize, String, &'static str)>,
+fn collect_help_commands(
+    command: &'static CommandSpec,
+    prefix: &str,
+    out: &mut Vec<(String, &'static str)>,
 ) {
     for sub in command.subcommands {
-        out.push((indent, command_synopsis(sub), sub.help));
-        collect_command_lines(sub, indent + 2, out);
+        if sub.name == "help" {
+            continue;
+        }
+        if sub.subcommands.is_empty() {
+            let label = if prefix.is_empty() {
+                format!("{}{}", sub.name, sub.usage)
+            } else {
+                format!("{prefix} {}{}", sub.name, sub.usage)
+            };
+            out.push((label, sub.help));
+        } else {
+            let next_prefix = if prefix.is_empty() {
+                sub.name.to_string()
+            } else {
+                format!("{prefix} {}", sub.name)
+            };
+            collect_help_commands(sub, &next_prefix, out);
+        }
     }
 }
 
-fn render_options_section(out: &mut String, command: &CommandSpec, prefix: &str) {
-    let mut list = Vec::new();
-    fn walk(
-        command: &CommandSpec,
-        rel_path: &str,
-        out: &mut Vec<(String, &'static [OptionSpec])>,
-    ) {
-        if !command.options.is_empty() {
-            out.push((rel_path.to_string(), command.options));
-        }
-        for sub in command.subcommands {
-            let next = if rel_path.is_empty() {
-                sub.name.to_string()
-            } else {
-                format!("{rel_path} {}", sub.name)
-            };
-            walk(sub, &next, out);
-        }
-    }
-    walk(command, "", &mut list);
-    let max_label = list
+fn render_help_option_groups(out: &mut String, groups: &[HelpOptionGroup]) {
+    let max_label = groups
         .iter()
-        .flat_map(|(_, options)| options.iter().map(|option| option.label().len()))
+        .flat_map(|group| group.options.iter().map(|option| option.label().len()))
         .max()
         .unwrap_or(0)
         .max(24);
-    for (rel_path, options) in list {
-        let path_label = if rel_path.is_empty() {
-            prefix.to_string()
-        } else if prefix.is_empty() {
-            rel_path
-        } else {
-            format!("{prefix} {rel_path}")
-        };
-        out.push_str(&format!("{path_label} options:\n"));
-        for option in options {
+    for group in groups {
+        out.push_str(&format!("{}:\n", group.label));
+        for option in group.options {
             let label = option.label();
             let padding = max_label.saturating_sub(label.len()) + 2;
             out.push_str(&format!(
@@ -365,56 +379,47 @@ fn render_options_section(out: &mut String, command: &CommandSpec, prefix: &str)
 }
 
 pub fn render_help() -> String {
-    render_help_for(&ROOT, "do", "")
+    render_help_for(&ROOT, "do", HELP_GROUPS)
 }
 
 pub fn render_qui_help() -> String {
-    render_help_for(&QUI, "do qui", "qui")
+    let qui_groups = [HelpOptionGroup {
+        label: "documentation options",
+        options: &[PRINT, OUTPUT],
+    }];
+    render_help_for(&QUI, "do qui", &qui_groups)
 }
 
-fn render_help_for(command: &'static CommandSpec, usage_path: &str, option_prefix: &str) -> String {
+fn render_help_for(
+    command: &'static CommandSpec,
+    usage_path: &str,
+    groups: &[HelpOptionGroup],
+) -> String {
     let mut out = String::new();
-    if command.subcommands.is_empty() {
-        out.push_str(&format!("usage: {usage_path} [options]\n\n"));
-    } else {
-        out.push_str(&format!("usage: {usage_path} <command> [options]\n\n"));
+    out.push_str(&format!("usage: {usage_path} <command> [options]\n\n"));
+    out.push_str("commands:\n");
+    let mut entries = Vec::new();
+    collect_help_commands(command, "", &mut entries);
+    let max_width = entries
+        .iter()
+        .map(|(label, _)| label.len())
+        .max()
+        .unwrap_or(0)
+        .max(28);
+    for (label, help) in entries {
+        let padding = max_width.saturating_sub(label.len()) + 2;
+        out.push_str(&format!(
+            "  {label}{:padding$}{help}\n",
+            "",
+            padding = padding
+        ));
     }
-
-    if !command.subcommands.is_empty() {
-        out.push_str("commands:\n");
-        let mut lines = Vec::new();
-        collect_command_lines(command, 0, &mut lines);
-        let max_width = lines
-            .iter()
-            .map(|(indent, synopsis, _)| indent + synopsis.len())
-            .max()
-            .unwrap_or(0)
-            .max(28);
-        for (indent, synopsis, help) in lines {
-            let width = indent + synopsis.len();
-            let padding = max_width.saturating_sub(width) + 2;
-            out.push_str(&format!(
-                "{:indent$}{synopsis}{:padding$}{help}\n",
-                "",
-                "",
-                indent = indent + 2,
-                padding = padding
-            ));
-        }
-        out.push('\n');
-    }
-
-    let mut options = String::new();
-    render_options_section(&mut options, command, option_prefix);
-    if !options.is_empty() {
-        out.push_str(&options);
-    }
-
+    out.push('\n');
+    render_help_option_groups(&mut out, groups);
     if !command.notes.is_empty() {
         out.push_str(command.notes);
         out.push('\n');
     }
-
     out
 }
 
@@ -423,26 +428,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn root_help_lists_all_commands_and_options() {
+    fn root_help_lists_commands_and_options_concisely() {
         let help = render_help();
-        for command in ROOT.subcommands {
-            assert!(
-                help.contains(command.name),
-                "missing command {}",
-                command.name
-            );
-        }
-        assert!(help.contains("qui documentation options:"));
-        assert!(help.contains("--backend NAME"));
-        assert!(help.contains("--sshlogin user@host"));
+        assert!(help.contains("qui documentation [opts]"));
+        assert!(help.contains("rpm build [--bin NAME]"));
         assert!(help.contains("completion [bash|zsh|fish]"));
+        assert!(help.contains("qui documentation options:"));
+        assert!(help.contains("rpm deploy options:"));
+        assert!(help.contains("check/dev/rpm options:"));
+        assert!(!help.contains("qui <command>"));
+        for context in contexts().into_iter().skip(1) {
+            if context.name() == "help" {
+                continue;
+            }
+            for option in context.command.options {
+                assert!(
+                    help.contains(&option.label()),
+                    "help missing option {} for {}",
+                    option.label(),
+                    context.path
+                );
+            }
+        }
     }
 
     #[test]
     fn qui_help_is_generated_from_tree() {
         let help = render_qui_help();
         assert!(help.starts_with("usage: do qui <command> [options]"));
-        assert!(help.contains("documentation [options]"));
+        assert!(help.contains("documentation [opts]"));
         assert!(help.contains("documentation options:"));
         assert!(help.contains("--print"));
     }
